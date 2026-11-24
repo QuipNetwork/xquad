@@ -332,11 +332,10 @@ definition actually compiled to, which is how every listing on this page
 was produced. From there, the `xquad` CLI static-inspects a single program
 without needing a Python host at all: `xquad vm asm` and `xquad vm dis`
 round-trip a `.xqasm` file to bytecode and back to a readable listing, and
-`xquad vm check` runs the same structural, jump-target, loop-nesting,
-jump-span, register type-state, must-init and stack-depth checks
-`problem.compile()` already runs automatically through `xqffi` when that
-package is installed. See [CLI](../cli/) for the full command reference;
-nothing about compiling changes it.
+`xquad vm check` runs the same structural, jump-target, loop-nesting and
+jump-span checks `problem.compile()` already runs automatically through
+`xqffi` when that package is installed. See [CLI](../cli/) for the full
+command reference; nothing about compiling changes it.
 
 `xquad vm check` and `xquad vm dis` work on any of the three programs as they
 stand, but `xquad vm run` does not, because none of the three programs' inputs

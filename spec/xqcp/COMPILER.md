@@ -148,7 +148,7 @@ The verifier keeps the encoder's register numbers and claims eight registers abo
 | `base+6` | `LVAL` element |
 | `base+7` | REDUCE shadow counter |
 
-A constraint action is a leaf, so no two checks ever nest and the accumulator and loop registers are safely single-instance. Each is written before it is read inside its own block, so neither the bytecode checker's type-state phase nor its must-init phase sees a read-before-write, even for a check inside a branch arm.
+A constraint action is a leaf, so no two checks ever nest and the accumulator and loop registers are safely single-instance. Each is written before it is read inside its own block, so no path reads either register before it is written, even for a check inside a branch arm.
 
 ### Model Shape
 
