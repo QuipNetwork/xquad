@@ -45,8 +45,7 @@ use super::scan::stream_err;
 /// style exits, which the toolchain never emits as raw cross-body jumps.
 ///
 /// Reachability is not consulted: a loop with an unreachable `NEXT` is safe and
-/// is not rejected here (production assigns exact heights and checks every edge
-/// separately).
+/// is not rejected here.
 ///
 /// # Cost
 ///

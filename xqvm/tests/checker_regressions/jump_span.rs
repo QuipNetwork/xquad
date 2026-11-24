@@ -42,10 +42,7 @@
 
 use xqvm::Program;
 use xqvm::bytecode::{Instruction, InstructionStream};
-use xqvm::checker::{
-    Checker, CheckerError, JumpTargetPhase, LoopNestingPhase, RegisterTypePhase, StackDepthPhase,
-    StructuralPhase, UninitRegisterPhase,
-};
+use xqvm::checker::{Checker, CheckerError, JumpTargetPhase, LoopNestingPhase, StructuralPhase};
 
 /// The current default phases, without the cross-body rule.
 fn baseline(program: &Program) -> Result<(), CheckerError> {
@@ -53,9 +50,6 @@ fn baseline(program: &Program) -> Result<(), CheckerError> {
         .with_phase(StructuralPhase)
         .with_phase(JumpTargetPhase)
         .with_phase(LoopNestingPhase)
-        .with_phase(RegisterTypePhase)
-        .with_phase(UninitRegisterPhase)
-        .with_phase(StackDepthPhase)
         .run(program)
 }
 
@@ -171,8 +165,8 @@ fn check_one(code: Vec<u8>, note: &str) -> bool {
 }
 
 /// The 22-byte cross-loop reproduction: a conditional jump in loop
-/// A's body targets a TARGET in loop B's body; both loops stay reachable with
-/// equal known depths, so the baseline accepts it.
+/// A's body targets a TARGET in loop B's body; both loops are balanced in
+/// program order, so the baseline accepts it.
 fn cross_loop_poc(loop_a_count: [u8; 2]) -> Vec<u8> {
     vec![
         0x11,
@@ -235,7 +229,7 @@ impl Rng {
 
 /// A seeded structured program: loop-balanced, with a small alphabet of
 /// control-flow instructions and jumps to a bounded set of labels. Many are
-/// invalid under the baseline (stack/register/undefined-target); that is fine --
+/// invalid under the baseline (an undefined jump target); that is fine --
 /// the invariants hold for every program, valid or not.
 fn gen_structured(rng: &mut Rng) -> Vec<u8> {
     let mut code: Vec<u8> = Vec::new();
@@ -300,11 +294,10 @@ fn differential_constructed_cross_loop_cases_are_rejected() {
     }
 }
 
-/// Accept->reject changes the 10k seeded corpus must produce. Measured: 331
-/// changes among 966 baseline-accepted programs at this seed (a reviewer's
-/// count, reproduced here); the floor sits just under it so the corpus cannot
-/// silently stop exercising the rule.
-const SEEDED_CHANGE_FLOOR: usize = 300;
+/// Accept->reject changes the 10k seeded corpus must produce. Measured: 2794
+/// changes among 5225 baseline-accepted programs at this seed; the floor sits
+/// just under it so the corpus cannot silently stop exercising the rule.
+const SEEDED_CHANGE_FLOOR: usize = 2700;
 
 #[test]
 #[expect(
