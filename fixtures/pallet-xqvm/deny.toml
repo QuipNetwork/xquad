@@ -33,6 +33,16 @@ ignore = [
     # until polkadot-sdk moves to the 0.14 elliptic-curve line. The fixture
     # signs nothing with secret keys; the root workspace does not depend on it.
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 capped by polkadot-sdk rev 89495ec; see comment" },
+    # curve25519-dalek 4.1.3 (wrong scalar multiplication results in the
+    # AVX-512 backend; fixed only in 5.1.0, and 4.2.0 is yanked). Reached
+    # via sp-io and sp-core -> ed25519-dalek 2, ed25519-zebra 4 and
+    # schnorrkel 0.11, which all require the 4.x line, so the fix is
+    # unreachable until polkadot-sdk moves to curve25519-dalek 5. On 4.x
+    # the AVX-512 backend is compiled in only on a nightly rustc; the
+    # fixture builds on the stable channel pinned in rust-toolchain.toml,
+    # so it gets the serial or AVX2 backend, which the advisory lists as
+    # unaffected. Drop this entry when the fixture's lock reaches 5.1.0.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.x capped by polkadot-sdk v0.3.0 (aea5886); stable rustc, AVX-512 backend not built; see comment" },
 ]
 
 [licenses]
