@@ -492,9 +492,10 @@ MYPY_VERSION := 2.4.0
 # `uvx <tool>@<version>`; Rust CLIs pin in scripts/cargo-tools.lock and
 # install through cargo. Vale is a Go binary distributed as a release
 # tarball, so it follows the third pattern already used for uv and
-# release-cli: a pinned version plus a curl fetch. Locally it is whatever
-# `vale` is on PATH -- nothing installs it for you, and scripts/lint-prose.sh
-# says so when it is missing.
+# release-cli: a pinned version plus a curl fetch. scripts/lint-prose.sh
+# reads this line the same way and runs no other version: a `vale` on PATH
+# that reports it, else the release tarball fetched and cached under
+# ${XDG_CACHE_HOME:-~/.cache}/xquad/vale/<version>/.
 VALE_VERSION := 3.15.1
 
 # Pinned uv version. The single source of truth for it: .gitlab/ci/setup.yml

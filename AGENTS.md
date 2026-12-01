@@ -34,7 +34,7 @@ make install-hooks    # point git at .githooks/ pre-commit hook
 make preflight         # preflight-rs + preflight-py + preflight-docs + preflight-policy
 make preflight-rs      # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
 make preflight-py      # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
-make preflight-docs    # generated-doc freshness + docs drift + README length + prose (needs vale)
+make preflight-docs    # generated-doc freshness + docs drift + README length + prose (fetches the pinned vale)
 make preflight-release # crate packaging dry-run + the xquad Python dist (needs maturin/twine/uv/zig; not in `preflight`)
 
 # Rust
@@ -83,8 +83,9 @@ make check-docs-generated  # assert generated docs match regenerated output
 make check-docs-drift      # guard book prose, SUMMARY.md coverage, and page links
 make check-docs-mermaid    # assert book diagrams rendered (needs make build-docs first)
 make check-docs-readme     # guard published package READMEs against the 100-line limit
-make check-docs-prose      # Vale over the handwritten book pages. Needs vale on PATH:
-                           # `brew install vale`; pinned by VALE_VERSION in the Makefile
+make check-docs-prose      # Vale over the handwritten book pages, at VALE_VERSION in the
+                           # Makefile: a vale on PATH at that version, else the release
+                           # fetched once into ~/.cache/xquad/vale/<version>/
 make serve-docs            # mdbook serve --open
 
 # Changelog (CHANGELOG.md is gitignored; cliff.toml + git history is source of truth)

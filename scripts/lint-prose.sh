@@ -23,10 +23,26 @@
 # the named files are linted as given, banner or not, which is what makes
 # a single page checkable while editing it.
 #
+# Vale is the release VALE_VERSION in the Makefile pins, the one CI
+# runs. Releases disagree about what counts as an alert -- on merge
+# request 232 a local 3.25.1 accepted a word CI's 3.15.1 flagged -- so
+# no other version is ever handed a page. The script looks, in order, for:
+#
+#   1. a `vale` on PATH that reports the pinned version (CI's case: the
+#      `vale` fragment in .gitlab/ci/setup.yml installs the pin there);
+#   2. a copy cached by an earlier run under
+#      ${XDG_CACHE_HOME:-~/.cache}/xquad/vale/<version>/;
+#   3. the pinned release tarball for this host, downloaded from GitHub,
+#      checked against the release's checksums file and cached as in 2.
+#
+# A `vale` on PATH at another version is passed over with a note, not
+# used and not an error.
+#
 # Exit codes:
 #   0  -- pass
 #   1  -- Vale reported at least one alert at or above MinAlertLevel
-#   2  -- setup error (Vale missing, no pages found)
+#   2  -- setup error (pinned Vale unavailable, rule set incomplete, no
+#         pages found)
 
 set -euo pipefail
 
@@ -49,19 +65,10 @@ RULES_DIR="${REPO_ROOT}/.vale/styles/XQuad"
 # a rule added to the directory has to be named here before it counts.
 EXPECTED_RULES="Dashes Emoji Spelling"
 
-if ! command -v vale > /dev/null 2>&1; then
-    echo "error: vale is not on PATH." >&2
-    echo "" >&2
-    echo "Install the pinned version (VALE_VERSION in the Makefile) from" >&2
-    echo "https://github.com/errata-ai/vale/releases, or on macOS:" >&2
-    echo "" >&2
-    echo "    brew install vale" >&2
-    exit 2
-fi
-
 present="$(
     find "${RULES_DIR}" -maxdepth 1 -name '*.yml' -exec basename {} .yml \; 2> /dev/null | sort | tr '\n' ' '
 )"
+# shellcheck disable=SC2086 # EXPECTED_RULES is split into one name per line on purpose.
 expected="$(printf '%s\n' ${EXPECTED_RULES} | sort | tr '\n' ' ')"
 if [[ "${present}" != "${expected}" ]]; then
     {
@@ -95,6 +102,131 @@ if [[ ${#files[@]} -eq 0 ]]; then
     exit 2
 fi
 
+# Read the pin the same way the `vale` fragment in .gitlab/ci/setup.yml
+# does, so the version run here is the version CI downloads.
+pinned="$(sed -n 's/^VALE_VERSION[[:space:]]*:=[[:space:]]*//p' "${REPO_ROOT}/Makefile" | head -n1)"
+if [[ -z "${pinned}" ]]; then
+    echo "error: could not read VALE_VERSION from ${REPO_ROOT}/Makefile." >&2
+    exit 2
+fi
+
+RELEASE_URL="https://github.com/errata-ai/vale/releases/download/v${pinned}"
+CACHE_DIR="${XDG_CACHE_HOME:-${HOME:?HOME is not set}/.cache}/xquad/vale/${pinned}"
+
+# The version a Vale binary reports, or nothing when it fails or prints
+# something other than "vale version X.Y.Z".
+vale_version() {
+    "$1" --version 2> /dev/null | sed -n 's/^vale version[[:space:]]*//p' | head -n1 || true
+}
+
+# Vale's release asset suffix for this host, or failure for a host it
+# publishes no tarball for.
+vale_platform() {
+    local os arch
+    case "$(uname -s)" in
+        Darwin) os="macOS" ;;
+        Linux) os="Linux" ;;
+        *) return 1 ;;
+    esac
+    case "$(uname -m)" in
+        arm64 | aarch64) arch="arm64" ;;
+        x86_64 | amd64) arch="64-bit" ;;
+        *) return 1 ;;
+    esac
+    printf '%s_%s\n' "${os}" "${arch}"
+}
+
+sha256_of() {
+    if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "$1" | cut -d' ' -f1
+    else
+        shasum -a 256 "$1" | cut -d' ' -f1
+    fi
+}
+
+# Exit 2 naming the pinned version and the manual route, after the
+# caller's own one-line reason.
+fail_fetch() {
+    {
+        echo "error: $1"
+        echo ""
+        echo "The prose check runs only Vale ${pinned}, the version VALE_VERSION in"
+        echo "the Makefile pins and CI runs. To install it by hand, download the"
+        echo "tarball for your platform from"
+        echo ""
+        echo "    https://github.com/errata-ai/vale/releases/tag/v${pinned}"
+        echo ""
+        echo "and put its \`vale\` on PATH, or at ${CACHE_DIR}/vale."
+    } >&2
+    exit 2
+}
+
+# Download the pinned release into CACHE_DIR. The tarball is unpacked in
+# a staging directory beside the cache and moved into place only once
+# its checksum matched, so an interrupted or corrupt download never
+# leaves a `vale` behind for the next run to trust.
+fetch_vale() {
+    local platform asset staging expected actual
+    platform="$(vale_platform)" ||
+        fail_fetch "Vale publishes no release for this host ($(uname -s) $(uname -m))."
+    asset="vale_${pinned}_${platform}.tar.gz"
+
+    # Every failure below exits 2 by hand: set -e would exit 1, which this
+    # script reserves for prose findings.
+    if ! mkdir -p "${CACHE_DIR}" || ! staging="$(mktemp -d "${CACHE_DIR}/fetch.XXXXXX")"; then
+        fail_fetch "could not create a download directory under ${CACHE_DIR}."
+    fi
+    echo "prose: fetching Vale ${pinned} (${platform}) into ${CACHE_DIR}" >&2
+    if ! curl -fsSL --retry 3 -o "${staging}/${asset}" "${RELEASE_URL}/${asset}" ||
+        ! curl -fsSL --retry 3 -o "${staging}/checksums.txt" "${RELEASE_URL}/vale_${pinned}_checksums.txt"; then
+        discard_staging "${staging}"
+        fail_fetch "could not download ${asset} from ${RELEASE_URL}."
+    fi
+
+    expected="$(awk -v name="${asset}" '$2 == name { print $1 }' "${staging}/checksums.txt")"
+    actual="$(sha256_of "${staging}/${asset}")"
+    if [[ -z "${expected}" || "${expected}" != "${actual}" ]]; then
+        discard_staging "${staging}"
+        fail_fetch "${asset} does not match the release checksum (expected ${expected:-none}, got ${actual})."
+    fi
+
+    if ! tar -xzf "${staging}/${asset}" -C "${staging}" vale; then
+        discard_staging "${staging}"
+        fail_fetch "${asset} holds no \`vale\` binary."
+    fi
+    if ! mv -f "${staging}/vale" "${CACHE_DIR}/vale"; then
+        discard_staging "${staging}"
+        fail_fetch "could not move the downloaded vale into ${CACHE_DIR}."
+    fi
+    discard_staging "${staging}"
+}
+
+# Remove a staging directory by its known contents rather than
+# recursively, so a wrong path can only ever cost these three names.
+discard_staging() {
+    rm -f "$1/vale" "$1/checksums.txt" "$1"/vale_*.tar.gz
+    rmdir "$1" 2> /dev/null || true
+}
+
+vale_bin=""
+if command -v vale > /dev/null 2>&1; then
+    on_path="$(vale_version vale)"
+    if [[ "${on_path}" == "${pinned}" ]]; then
+        vale_bin="vale"
+    else
+        echo "prose: vale on PATH reports version ${on_path:-(unknown)}, not the pinned ${pinned}; not using it." >&2
+    fi
+fi
+if [[ -z "${vale_bin}" ]]; then
+    if [[ ! -x "${CACHE_DIR}/vale" || "$(vale_version "${CACHE_DIR}/vale")" != "${pinned}" ]]; then
+        fetch_vale
+    fi
+    if [[ "$(vale_version "${CACHE_DIR}/vale")" != "${pinned}" ]]; then
+        fail_fetch "the downloaded ${CACHE_DIR}/vale does not report version ${pinned}."
+    fi
+    vale_bin="${CACHE_DIR}/vale"
+fi
+
 # --no-global is load-bearing, not tidiness. Without it Vale merges the
 # developer's own ~/.config/vale configuration into this repository's, so
 # a page passes on one machine and fails on another with no visible cause.
@@ -104,7 +236,7 @@ fi
 cd "${REPO_ROOT}"
 alerts=""
 status=0
-alerts="$(vale --no-global --output line "${files[@]}")" || status=$?
+alerts="$("${vale_bin}" --no-global --output line "${files[@]}")" || status=$?
 
 if [[ -n "${alerts}" ]]; then
     printf '%s\n' "${alerts}"

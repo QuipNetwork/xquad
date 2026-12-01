@@ -28,14 +28,18 @@ make deps-miri
 ```
 
 - [Vale](https://vale.sh) -- the prose linter behind `make check-docs-prose`,
-  and so a prerequisite of `make preflight-docs` and `make preflight`.
-  `make deps` does not install it: it is a Go binary, not a cargo or uv tool.
-  Pinned by `VALE_VERSION` in the Makefile; CI fetches that exact release.
-
-```sh
-brew install vale          # macOS
-# or download the pinned release from https://github.com/errata-ai/vale/releases
-```
+  and so behind `make preflight-docs` and `make preflight`. The docs checks
+  run exactly the release `VALE_VERSION` in the Makefile pins
+  (`grep '^VALE_VERSION' Makefile` prints it), the one CI runs: Vale
+  releases disagree about what counts as an alert, so another version could
+  pass a page CI fails.
+  There is nothing to install by hand. `scripts/lint-prose.sh` uses a `vale`
+  on PATH only when `vale --version` reports the pin. Otherwise it downloads
+  the pinned release tarball for macOS or Linux (arm64 or x86_64) from
+  GitHub, checks it against the release's checksums file, and caches it
+  under `${XDG_CACHE_HOME:-~/.cache}/xquad/vale/<version>/` for later runs.
+  Offline or on another platform, it exits 2 and names the release page to
+  install the pinned `vale` from by hand.
 
 - Python 3.13+ and [uv](https://docs.astral.sh/uv/) 0.8.1 or later -- install the Python project in one step:
 
@@ -135,7 +139,7 @@ single-language MR can run just its half:
 make preflight          # everything below, in one shot
 make preflight-rs       # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
 make preflight-py       # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
-make preflight-docs     # generated-doc freshness, docs drift, README length, prose (needs vale)
+make preflight-docs     # generated-doc freshness, docs drift, README length, prose (fetches the pinned vale)
 make preflight-policy   # changelog render, release-notes scoping, atomic spec-MR and commit-message guards
 ```
 
