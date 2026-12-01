@@ -4,7 +4,7 @@
         lint-rust lint-python lint-policy check-atomic-spec check-commit-messages \
         check-release-notes \
         test-rust test-python check-docs-handwritten \
-        check-crate-publish check-python-dists check-release \
+        check-crate-publish check-python-dists check-macos-wheels check-release \
         check-version-sites list-version-sites set-version \
         check-branch-containment check-main-direct-push \
         deps deps-miri deps-py deps-wasm \
@@ -255,6 +255,13 @@ check-crate-publish:
 # python-dists.sh's verify phase).
 check-python-dists:
 	bash scripts/python-dists.sh check
+
+# macOS arm64 hosts only. Builds the macOS arm64 and x86_64 wheels into
+# dist-macos/ and checks each in a clean venv (scripts/macos-wheels.sh). CI
+# runs it as release:macos-wheels, whose wheels release:pypi uploads. Not
+# part of check-release: release:validate runs on Linux.
+check-macos-wheels:
+	bash scripts/macos-wheels.sh
 
 # check-version-sites leads: it is sub-second, and on a tag pipeline the
 # decisive failure belongs at the top of a 75-minute job's log rather than
@@ -513,6 +520,15 @@ VALE_VERSION := 3.15.1
 # lock with the PATH uv and warns when that differs from this value --
 # see its comment for why a warning rather than a gate.
 UV_VERSION := 0.11.7
+
+# Pinned maturin version for the release wheels. Every platform builds with
+# this one: .gitlab/ci/setup.yml's `python-publish` fragment installs it for
+# the Linux wheels, and scripts/macos-wheels.sh runs it through uvx for the
+# macOS wheels (QUI-2174). The wheels' platform tags come from what maturin
+# does, so a new release must not change them unreviewed. Local editable
+# installs are not pinned by this: they take maturin from the root
+# pyproject.toml's build-system range.
+MATURIN_VERSION := 1.16.0
 
 fmt: fmt-rs fmt-toml fmt-py
 

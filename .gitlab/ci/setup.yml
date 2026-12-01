@@ -224,8 +224,13 @@
         # Both pinned: the release wheels' platform tags and glibc floor
         # come from what these two do, so a new upstream release must not
         # change them unreviewed. The versions quip-validator builds the
-        # quip-signer wheels with (its ci-toolchain.Dockerfile).
-        - uv tool install maturin==1.16.0 --with-requirements /dev/null --with ziglang==0.17.1
+        # quip-signer wheels with (its ci-toolchain.Dockerfile). maturin's
+        # pin is MATURIN_VERSION in the Makefile, grepped out the way the
+        # `uv` fragment reads UV_VERSION, because scripts/macos-wheels.sh
+        # builds the macOS wheels with the same one (QUI-2174).
+        - MATURIN_VERSION="$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' "${CI_PROJECT_DIR}/Makefile" | head -n1)"
+        - '[ -n "${MATURIN_VERSION}" ] || { echo "maturin: could not read MATURIN_VERSION from Makefile" >&2; exit 1; }'
+        - uv tool install "maturin==${MATURIN_VERSION}" --with-requirements /dev/null --with ziglang==0.17.1
         # twine >=6.1 added preliminary OIDC trusted-publishing support;
         # earlier versions fall back to an interactive prompt when no
         # token env is present, which hangs the CI.

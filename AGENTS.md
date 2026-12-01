@@ -402,7 +402,7 @@ on that path. The exact graph and per-edge reasoning (including why
 `hardware:*` needs are marked `optional: true`) live in
 `.gitlab/ci/setup.yml`'s "Dependency gating" section.
 
-**Path gating.** Three jobs do not run on every pipeline. `test:wasm` and
+**Path gating.** Four jobs do not run on every pipeline. `test:wasm` and
 `test:substrate` are gated on `rules: changes:`, because each builds one
 crate (`xqvm`) into one fixture and so has a narrow, writable input
 footprint, while every other job in the pipeline is a whole-workspace
@@ -411,7 +411,9 @@ expensive jobs in the pipeline and the least often relevant, so gating
 them is most of the merge-request latency available to save.
 `verify:substrate-deny` runs cargo-deny over the pallet fixture's graph,
 which needs the same polkadot-sdk download, and is gated the same way.
-All three stay unconditional on protected refs and on tags: the gate
+`release:macos-wheels` builds the macOS wheels on the small, shared Mac
+runner pool, and runs only when the wheel build's inputs change.
+All four stay unconditional on protected refs and on tags: the gate
 buys latency, not coverage, and a path list is a claim about a build
 graph that can be wrong -- keeping the protected refs unconditional
 means a wrong list costs a late signal on `main` rather than a shipped
@@ -419,8 +421,10 @@ regression. Because any of them can be absent, every `needs:` edge into
 them is `optional: true`; GitLab refuses to create a pipeline whose job
 needs an absent job. The path lists, the per-clause reasoning, and the
 per-entry justification live in `.gitlab/ci/test.yml`'s "Path gating"
-section and beside `verify:substrate-deny` in `.gitlab/ci/verify.yml`.
-Local `make preflight-rs` runs all three targets unconditionally.
+section, beside `verify:substrate-deny` in `.gitlab/ci/verify.yml`, and
+beside `release:macos-wheels` in `.gitlab/ci/release.yml`. Local
+`make preflight-rs` runs the first three targets unconditionally;
+`make check-macos-wheels` runs the fourth on an Apple Silicon Mac.
 
 **CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
 
