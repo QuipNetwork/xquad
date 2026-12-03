@@ -35,7 +35,12 @@ fn op(c: &mut Vec<u8>, i: I) {
 }
 
 fn push(c: &mut Vec<u8>, v: i64) {
-    op(c, I::Push8 { val: v.to_be_bytes() });
+    op(
+        c,
+        I::Push8 {
+            val: v.to_be_bytes(),
+        },
+    );
 }
 
 fn run(code: Vec<u8>, calldata: Vec<RegVal>) -> (Result<(), Error>, Vm) {
