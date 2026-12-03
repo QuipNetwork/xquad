@@ -2167,6 +2167,9 @@ impl Vm {
 
     fn exec_vec_get(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let idx = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::VecInt(_)) {
+            self.charge_steps(pos, metering::VEC_LOOKUP_STEPS)?;
+        }
         let vec = self
             .reg(reg)
             .as_vec_int()
@@ -2340,8 +2343,10 @@ impl Vm {
 
     fn exec_get_line(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let i = self.pop(pos)?;
-        if matches!(self.reg(reg), RegVal::Model(_)) {
-            self.charge_steps(pos, metering::MODEL_LOOKUP_STEPS)?;
+        match self.reg(reg) {
+            RegVal::Model(_) => self.charge_steps(pos, metering::MODEL_LOOKUP_STEPS)?,
+            RegVal::Sample(_) => self.charge_steps(pos, metering::VEC_LOOKUP_STEPS)?,
+            _ => {}
         }
         let grid = self
             .reg(reg)
@@ -2413,7 +2418,7 @@ impl Vm {
         let j = self.pop(pos)?;
         let i = self.pop(pos)?;
         if matches!(self.reg(reg), RegVal::Model(_)) {
-            self.charge_steps(pos, metering::MODEL_LOOKUP_STEPS)?;
+            self.charge_steps(pos, metering::MODEL_QUAD_LOOKUP_STEPS)?;
         }
         let m = self.reg(reg).as_model().map_err(|e| Error::RegisterType {
             reg: reg.slot(),

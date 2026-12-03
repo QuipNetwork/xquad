@@ -15,12 +15,10 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! W3-008 (QUI-2543, R16 M1): a `GETLINE`/`GETQUAD` on a model is a
-//! sparse-map lookup, the same work `ROWSUM`/`COLSUM`/`ROWFIND`/`COLFIND`
-//! price at `GRID_CELL_STEPS` per cell with dispatch isolated out, so one
-//! lookup is charged its dispatch plus one cell, `BASE_STEPS +
-//! GRID_CELL_STEPS`. A `GETLINE` on a sample is a vec index and stays at the
-//! base step.
+//! W3-008 (QUI-2543): a single lookup into a register structure is charged
+//! what a dependent chain of them costs on the reference machine, with 25%
+//! headroom (`spec/xqvm/METERING.md`): `GETLINE` on a model 12 steps,
+//! `GETQUAD` 20, and `VECGET` or `GETLINE` on a sample 9.
 
 #![expect(
     unused_results,
@@ -28,7 +26,7 @@
     reason = "test helpers - builder results and panics on failure are intentional"
 )]
 
-use xqvm::metering::{BASE_STEPS, GRID_CELL_STEPS};
+use xqvm::metering::{BASE_STEPS, MODEL_LOOKUP_STEPS, MODEL_QUAD_LOOKUP_STEPS, VEC_LOOKUP_STEPS};
 use xqvm::{Error, Instruction as I, Program, RegVal, Register as R, Vm, codec};
 
 fn op(c: &mut Vec<u8>, i: I) {
@@ -74,21 +72,18 @@ fn probe_steps(setup: &[u8], probe: I, filler: &[I]) -> u64 {
 }
 
 #[test]
-fn m1_getline_on_a_model_costs_its_dispatch_plus_one_grid_cell() {
+fn m1_getline_on_a_model_costs_its_calibrated_lookup() {
     let mut setup = Vec::new();
     push(&mut setup, 1024);
     op(&mut setup, I::Bqmx { reg: R(0) });
     push(&mut setup, 7);
     let charged = probe_steps(&setup, I::GetLine { reg: R(0) }, &[I::Nop {}]);
-    assert_eq!(
-        charged,
-        BASE_STEPS + GRID_CELL_STEPS,
-        "GETLINE on a model pays its dispatch plus one isolated grid cell"
-    );
+    assert_eq!(charged, BASE_STEPS + MODEL_LOOKUP_STEPS);
+    assert_eq!(charged, 12);
 }
 
 #[test]
-fn m1_getquad_on_a_model_costs_its_dispatch_plus_one_grid_cell() {
+fn m1_getquad_on_a_model_costs_its_calibrated_lookup() {
     let mut setup = Vec::new();
     push(&mut setup, 1024);
     op(&mut setup, I::Bqmx { reg: R(0) });
@@ -96,19 +91,30 @@ fn m1_getquad_on_a_model_costs_its_dispatch_plus_one_grid_cell() {
     push(&mut setup, 9);
     // The filler keeps the same stack effect (pop 2, push 1) at 1 step: POP.
     let charged = probe_steps(&setup, I::GetQuad { reg: R(0) }, &[I::Pop {}]);
-    assert_eq!(
-        charged,
-        BASE_STEPS + GRID_CELL_STEPS,
-        "GETQUAD on a model pays its dispatch plus one isolated grid cell"
-    );
+    assert_eq!(charged, BASE_STEPS + MODEL_QUAD_LOOKUP_STEPS);
+    assert_eq!(charged, 20);
 }
 
 #[test]
-fn m1_getline_on_a_sample_stays_at_the_base_step() {
+fn m1_getline_on_a_sample_costs_a_vec_lookup() {
     let mut setup = Vec::new();
     push(&mut setup, 1024);
     op(&mut setup, I::Bsmx { reg: R(0) });
     push(&mut setup, 7);
     let charged = probe_steps(&setup, I::GetLine { reg: R(0) }, &[I::Nop {}]);
-    assert_eq!(charged, BASE_STEPS, "GETLINE on a sample is a vec index");
+    assert_eq!(charged, BASE_STEPS + VEC_LOOKUP_STEPS);
+    assert_eq!(charged, 9);
+}
+
+#[test]
+fn m1_vecget_costs_a_vec_lookup() {
+    let mut setup = Vec::new();
+    op(&mut setup, I::VecI { reg: R(0) });
+    push(&mut setup, 5);
+    op(&mut setup, I::VecPush { reg: R(0) });
+    push(&mut setup, 0);
+    // The filler keeps the same stack effect (pop 1, push 1) at 1 step: NOP.
+    let charged = probe_steps(&setup, I::VecGet { reg: R(0) }, &[I::Nop {}]);
+    assert_eq!(charged, BASE_STEPS + VEC_LOOKUP_STEPS);
+    assert_eq!(charged, 9);
 }

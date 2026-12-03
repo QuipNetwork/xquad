@@ -52,7 +52,7 @@ charge is tested, and `1 + (2^64 - 1)` is not representable.
 
 ## The Constants
 
-The seven constants below live in `xqvm/src/metering.rs`.
+The nine constants below live in `xqvm/src/metering.rs`.
 `xqvm/tests/metering_spec.rs` checks them against this table, name for name
 and value for value. Changing a value here is a breaking change to
 observable behaviour and must be made in both places at once.
@@ -63,7 +63,9 @@ observable behaviour and must be made in both places at once.
 | `COEFF_WRITE_STEPS` | 13 | One coefficient written into a model's sparse map. |
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
-| `MODEL_LOOKUP_STEPS` | 3 | One coefficient read from a model by `GETLINE` or `GETQUAD`, on top of `BASE_STEPS`: one isolated grid cell. |
+| `MODEL_LOOKUP_STEPS` | 11 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
+| `MODEL_QUAD_LOOKUP_STEPS` | 19 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
+| `VEC_LOOKUP_STEPS` | 8 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
 | `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
@@ -99,13 +101,27 @@ populated so that every lookup hits: a scan over a sparse row can
 short-circuit on misses, and calibrating against that would price the scan
 below what a program that populates its grid actually costs.
 
-`MODEL_LOOKUP_STEPS` is not measured on its own. A `GETLINE` or `GETQUAD`
-on a model does the lookup one cell of a scan does, and `GRID_CELL_STEPS` is
-that lookup with dispatch isolated out, so `MODEL_LOOKUP_STEPS =
-GRID_CELL_STEPS` and the opcode's total is `BASE_STEPS + GRID_CELL_STEPS`,
-the dispatch plus one isolated cell (1.00 + 2.25 = 3.25 measured, 4 steps).
-At the base step alone, a dependent chain of lookups would run at a quarter
-of that (W3-008).
+`MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS` and `VEC_LOOKUP_STEPS` are
+calibrated differently, against the embedder's per-step price rather than
+`NOP` (W3-008). A single lookup is priced as the worst a program can make
+it: a dependent chain, each read's result the next read's index, over a
+structure just under the VM memory cap. Every read then waits for the last
+and misses the cache; nothing overlaps or prefetches it. The validator
+measures one benchmark per lookup on its reference machine (bot `0029a69`)
+and charges each `ceil(1.25 * measured / 29,370)` steps with the base step,
+25% headroom at the runtime's per-step price of 29.37 ns:
+
+| Lookup | Measured per read | Total steps | Extra constant |
+|--------|-------------------:|------------:|----------------|
+| `GETLINE` on a model | 259.8 ns | 12 | `MODEL_LOOKUP_STEPS = 11` |
+| `GETQUAD` | 464.1 ns | 20 | `MODEL_QUAD_LOOKUP_STEPS = 19` |
+| `VECGET` | 198.4 ns | 9 | `VEC_LOOKUP_STEPS = 8` |
+| `GETLINE` on a sample | 191.1 ns | 9 | `VEC_LOOKUP_STEPS = 8` |
+
+The grid scans keep `GRID_CELL_STEPS = 3` a cell, measured on the same
+machine at 62 to 69 ns a cell (strides of 11 and 144 keys): a scan's lookups
+are independent, so the CPU overlaps their misses, and a cell costs less
+than a lone dependent lookup.
 
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
@@ -140,8 +156,9 @@ work it prices, and ordered against the instruction's faults by
 | `SSMX` | One `SAMPLE_COPY_STEPS` per sample element allocated | `size * SAMPLE_COPY_STEPS` |
 | `XSMX` | One `SAMPLE_COPY_STEPS` per sample element allocated | `size * SAMPLE_COPY_STEPS` |
 | `SLACK` | Two `ELEMENT_COPY_STEPS` per entry appended | `entries * 2 * ELEMENT_COPY_STEPS` |
-| `GETLINE` | One `MODEL_LOOKUP_STEPS`, model registers only (a sample read stays at `BASE_STEPS`) | `MODEL_LOOKUP_STEPS` |
-| `GETQUAD` | One `MODEL_LOOKUP_STEPS` (the register must be a model) | `MODEL_LOOKUP_STEPS` |
+| `GETLINE` | One `MODEL_LOOKUP_STEPS` on a model register, one `VEC_LOOKUP_STEPS` on a sample register | `MODEL_LOOKUP_STEPS` or `VEC_LOOKUP_STEPS` |
+| `GETQUAD` | One `MODEL_QUAD_LOOKUP_STEPS` (the register must be a model) | `MODEL_QUAD_LOOKUP_STEPS` |
+| `VECGET` | One `VEC_LOOKUP_STEPS` on a `vec<int>` register | `VEC_LOOKUP_STEPS` |
 | `SETLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `ADDLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `SETQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
