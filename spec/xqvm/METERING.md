@@ -60,7 +60,7 @@ observable behaviour and must be made in both places at once.
 | `COEFF_WRITE_STEPS` | 13 | One coefficient written into a model's sparse map. |
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
-| `MODEL_LOOKUP_STEPS` | 2 | One coefficient read from a model by `GETLINE` or `GETQUAD`, on top of `BASE_STEPS`. |
+| `MODEL_LOOKUP_STEPS` | 3 | One coefficient read from a model by `GETLINE` or `GETQUAD`, on top of `BASE_STEPS`: one isolated grid cell. |
 | `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
@@ -97,10 +97,12 @@ short-circuit on misses, and calibrating against that would price the scan
 below what a program that populates its grid actually costs.
 
 `MODEL_LOOKUP_STEPS` is not measured on its own. A `GETLINE` or `GETQUAD`
-on a model does the lookup one cell of a scan does, so it pays the same
-total: `BASE_STEPS + MODEL_LOOKUP_STEPS = GRID_CELL_STEPS`. At the base step
-alone, a dependent chain of lookups would run at a third of what the scans
-pay for the same work (W3-008).
+on a model does the lookup one cell of a scan does, and `GRID_CELL_STEPS` is
+that lookup with dispatch isolated out, so `MODEL_LOOKUP_STEPS =
+GRID_CELL_STEPS` and the opcode's total is `BASE_STEPS + GRID_CELL_STEPS`,
+the dispatch plus one isolated cell (1.00 + 2.25 = 3.25 measured, 4 steps).
+At the base step alone, a dependent chain of lookups would run at a quarter
+of that (W3-008).
 
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
