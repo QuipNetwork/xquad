@@ -49,7 +49,7 @@ charge is tested, and `1 + (2^64 - 1)` is not representable.
 
 ## The Constants
 
-The six constants below live in `xqvm/src/metering.rs`.
+The seven constants below live in `xqvm/src/metering.rs`.
 `xqvm/tests/metering_spec.rs` checks them against this table, name for name
 and value for value. Changing a value here is a breaking change to
 observable behaviour and must be made in both places at once.
@@ -60,6 +60,7 @@ observable behaviour and must be made in both places at once.
 | `COEFF_WRITE_STEPS` | 13 | One coefficient written into a model's sparse map. |
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
+| `MODEL_LOOKUP_STEPS` | 2 | One coefficient read from a model by `GETLINE` or `GETQUAD`, on top of `BASE_STEPS`. |
 | `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
@@ -95,6 +96,12 @@ populated so that every lookup hits: a scan over a sparse row can
 short-circuit on misses, and calibrating against that would price the scan
 below what a program that populates its grid actually costs.
 
+`MODEL_LOOKUP_STEPS` is not measured on its own. A `GETLINE` or `GETQUAD`
+on a model does the lookup one cell of a scan does, so it pays the same
+total: `BASE_STEPS + MODEL_LOOKUP_STEPS = GRID_CELL_STEPS`. At the base step
+alone, a dependent chain of lookups would run at a third of what the scans
+pay for the same work (W3-008).
+
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
 and `coeff_rmw_ns` the read-modify-write one (`ADDLINE`, `ADDQUAD`, and every
@@ -127,6 +134,8 @@ work it prices.
 | `SSMX` | One `SAMPLE_COPY_STEPS` per sample element allocated | `size * SAMPLE_COPY_STEPS` |
 | `XSMX` | One `SAMPLE_COPY_STEPS` per sample element allocated | `size * SAMPLE_COPY_STEPS` |
 | `SLACK` | Two `ELEMENT_COPY_STEPS` per entry appended | `entries * 2 * ELEMENT_COPY_STEPS` |
+| `GETLINE` | One `MODEL_LOOKUP_STEPS`, model registers only (a sample read stays at `BASE_STEPS`) | `MODEL_LOOKUP_STEPS` |
+| `GETQUAD` | One `MODEL_LOOKUP_STEPS` (the register must be a model) | `MODEL_LOOKUP_STEPS` |
 | `SETLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `ADDLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `SETQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
