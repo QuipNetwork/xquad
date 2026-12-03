@@ -66,17 +66,33 @@ pub const MODEL_TERM_STEPS: u64 = 1;
 /// surfaces it prices.
 pub const GRID_CELL_STEPS: u64 = 3;
 
-/// Extra cost of one model-surface coefficient read: `GETLINE` or `GETQUAD`
-/// on a model, a sparse-map lookup, priced as one grid cell. Each constant
-/// is its operation's ratio with dispatch isolated out, and `GRID_CELL_STEPS`
-/// is exactly that lookup, so the opcode pays its dispatch plus one isolated
-/// cell: `BASE_STEPS + GRID_CELL_STEPS` (1.00 + 2.25 measured, 4 steps)
-/// (W3-008, R16 M1). A sample read is a vec index and pays no extra.
+/// Extra cost of one model linear-coefficient read: `GETLINE` on a model, a
+/// sparse-map lookup. A single lookup is priced as the worst a program can
+/// make it -- a dependent chain, each read's result the next read's index,
+/// over a model just under the VM memory cap -- which no prefetch or
+/// overlap can hide. Calibrated from that benchmark on the reference
+/// machine (the validator's `execute_model_getline_chain`, bot `0029a69`:
+/// 259.8 ns a lookup) with 25% headroom at the runtime's per-step price
+/// (29.37 ns): `ceil(1.25 * 259,804 / 29,370) = 12` steps with the base step
+/// (W3-008). A grid scan's cells (`GRID_CELL_STEPS`) are cheaper per lookup:
+/// they are independent, so the CPU overlaps their misses.
 ///
-/// A literal, so `tests/metering_spec.rs` reads it against the spec table;
-/// the assertion below ties it to the constant it is priced as.
-pub const MODEL_LOOKUP_STEPS: u64 = 3;
-const _: () = assert!(MODEL_LOOKUP_STEPS == GRID_CELL_STEPS);
+/// Literals, so `tests/metering_spec.rs` reads them against the spec table.
+pub const MODEL_LOOKUP_STEPS: u64 = 11;
+
+/// Extra cost of one model quadratic-coefficient read: `GETQUAD`, a lookup
+/// keyed by a pair. Calibrated as `MODEL_LOOKUP_STEPS` (the validator's
+/// `execute_model_getquad_chain`, bot `0029a69`: 464.1 ns a lookup after its
+/// `PUSH`): `ceil(1.25 * 464,132 / 29,370) = 20` steps with the base step.
+pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 19;
+
+/// Extra cost of one indexed read of a vec: `VECGET` on a `vec<int>`, and
+/// `GETLINE` on a sample's assignment. Calibrated as `MODEL_LOOKUP_STEPS`
+/// from dependent chains over a structure just under the VM memory cap (the
+/// validator's `execute_vecget_chain` and `execute_sample_getline_chain`, bot
+/// `0029a69`: 198.4 and 191.1 ns a read): `ceil(1.25 * 198,420 / 29,370) =
+/// 9` steps with the base step, so 8 extra.
+pub const VEC_LOOKUP_STEPS: u64 = 8;
 
 /// Cost of writing one element of a sample buffer.
 pub const SAMPLE_COPY_STEPS: u64 = 1;
