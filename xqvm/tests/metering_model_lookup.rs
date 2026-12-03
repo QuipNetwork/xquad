@@ -118,3 +118,73 @@ fn m1_vecget_costs_a_vec_lookup() {
     assert_eq!(charged, BASE_STEPS + VEC_LOOKUP_STEPS);
     assert_eq!(charged, 9);
 }
+
+/// PROVISIONAL (W3-008): an indexed write into a vec, or into a sample's
+/// assignment, costs 4 steps.
+#[test]
+fn w3_008_indexed_writes_cost_a_vec_write() {
+    use xqvm::metering::VEC_WRITE_STEPS;
+    let mut vec_setup = Vec::new();
+    op(&mut vec_setup, I::VecI { reg: R(0) });
+    push(&mut vec_setup, 5);
+    op(&mut vec_setup, I::VecPush { reg: R(0) });
+    push(&mut vec_setup, 0);
+    push(&mut vec_setup, 7);
+    // The filler keeps the same stack effect (pop 2) at 1 step each: POP POP.
+    let filler = [I::Pop {}, I::Pop {}];
+    let vecset = probe_steps(&vec_setup, I::VecSet { reg: R(0) }, &filler);
+    assert_eq!(vecset, BASE_STEPS + VEC_WRITE_STEPS);
+    assert_eq!(vecset, 4);
+    let mut sample_setup = Vec::new();
+    push(&mut sample_setup, 1024);
+    op(&mut sample_setup, I::Bsmx { reg: R(0) });
+    push(&mut sample_setup, 7);
+    push(&mut sample_setup, 1);
+    for write in [I::SetLine { reg: R(0) }, I::AddLine { reg: R(0) }] {
+        let charged = probe_steps(&sample_setup, write, &filler);
+        assert_eq!(charged, BASE_STEPS + VEC_WRITE_STEPS, "{write:?}");
+        assert_eq!(charged, 4);
+    }
+}
+
+/// PROVISIONAL (W3-008): each quadratic term of `ENERGY` costs 3 steps, each
+/// linear term 1.
+#[test]
+fn w3_008_energy_charges_a_quadratic_term_like_a_grid_cell() {
+    use xqvm::metering::{MODEL_QUAD_TERM_STEPS, MODEL_TERM_STEPS, SAMPLE_COPY_STEPS};
+    let energy = |linear: &[i64], quadratic: &[(i64, i64)]| {
+        let mut c = Vec::new();
+        push(&mut c, 8);
+        op(&mut c, I::Bqmx { reg: R(0) });
+        for &i in linear {
+            push(&mut c, i);
+            push(&mut c, 1);
+            op(&mut c, I::SetLine { reg: R(0) });
+        }
+        for &(i, j) in quadratic {
+            push(&mut c, i);
+            push(&mut c, j);
+            push(&mut c, 1);
+            op(&mut c, I::SetQuad { reg: R(0) });
+        }
+        push(&mut c, 8);
+        op(&mut c, I::Bsmx { reg: R(1) });
+        // ENERGY pushes one value; the filler pushes one at 1 step: PUSH 0.
+        probe_steps(
+            &c,
+            I::Energy {
+                model: R(0),
+                sample: R(1),
+            },
+            &[I::Push1 { val: [0] }],
+        )
+    };
+    let base = energy(&[], &[]);
+    assert_eq!(base, BASE_STEPS + 8 * SAMPLE_COPY_STEPS);
+    assert_eq!(energy(&[1, 2], &[]) - base, 2 * MODEL_TERM_STEPS);
+    assert_eq!(
+        energy(&[], &[(0, 3), (1, 5)]) - base,
+        2 * MODEL_QUAD_TERM_STEPS
+    );
+    assert_eq!(MODEL_QUAD_TERM_STEPS, 3);
+}

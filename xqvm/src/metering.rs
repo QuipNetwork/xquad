@@ -94,6 +94,23 @@ pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 19;
 /// 9` steps with the base step, so 8 extra.
 pub const VEC_LOOKUP_STEPS: u64 = 8;
 
+/// PROVISIONAL (W3-008): extra cost of one indexed write into a vec --
+/// `VECSET` on a `vec<int>`, and `SETLINE` or `ADDLINE` on a sample's
+/// assignment. Writes at independent random indices over a structure at the
+/// VM memory cap miss the cache like reads do. Estimated from the reference
+/// machine's sample-fill intercept (bot `0029a69`: about 80 ns a write) as
+/// `ceil(1.25 * 80 / 29.37) = 4` steps with the base step, pending the
+/// validator's write benchmarks on the next bot run.
+pub const VEC_WRITE_STEPS: u64 = 3;
+
+/// PROVISIONAL (W3-008): cost of one quadratic term in `ENERGY`, which reads
+/// the sample at both of the term's variables; a quadratic model's `j`s can
+/// scatter across the whole sample. Priced as a grid cell: the reads are
+/// independent, as a scan's are, so their misses overlap. Linear terms stay
+/// at `MODEL_TERM_STEPS`. Pending the validator's `ENERGY` benchmark on the
+/// next bot run.
+pub const MODEL_QUAD_TERM_STEPS: u64 = 3;
+
 /// Cost of writing one element of a sample buffer.
 pub const SAMPLE_COPY_STEPS: u64 = 1;
 
@@ -114,13 +131,15 @@ pub fn equality_expansion_steps(n: u64) -> u64 {
     n.saturating_add(pairs).saturating_mul(COEFF_WRITE_STEPS)
 }
 
-/// Cost of evaluating a model with `terms` nonzero coefficients against a
-/// sample of `sample_len` values, including the read of every sample value.
+/// Cost of evaluating a model with `linear` nonzero linear and `quadratic`
+/// nonzero quadratic coefficients against a sample of `sample_len` values,
+/// including the read of every sample value.
 #[must_use]
-pub fn model_eval_steps(sample_len: u64, terms: u64) -> u64 {
+pub fn model_eval_steps(sample_len: u64, linear: u64, quadratic: u64) -> u64 {
     sample_len
         .saturating_mul(SAMPLE_COPY_STEPS)
-        .saturating_add(terms.saturating_mul(MODEL_TERM_STEPS))
+        .saturating_add(linear.saturating_mul(MODEL_TERM_STEPS))
+        .saturating_add(quadratic.saturating_mul(MODEL_QUAD_TERM_STEPS))
 }
 
 /// Cost of copying a register value.
@@ -183,8 +202,8 @@ mod tests {
     #[test]
     fn model_eval_charges_the_copy_and_every_term() {
         assert_eq!(
-            model_eval_steps(8, 3),
-            8 * SAMPLE_COPY_STEPS + 3 * MODEL_TERM_STEPS
+            model_eval_steps(8, 3, 2),
+            8 * SAMPLE_COPY_STEPS + 3 * MODEL_TERM_STEPS + 2 * MODEL_QUAD_TERM_STEPS
         );
     }
 
