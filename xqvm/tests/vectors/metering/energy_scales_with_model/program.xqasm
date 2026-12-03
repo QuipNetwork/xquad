@@ -4,7 +4,8 @@
 ; A 4-variable binary model gets four SETLINE writes (13 steps each, per
 ; spec/xqvm/METERING.md's COEFF_WRITE_STEPS), a matching 4-element sample
 ; (1 step per element via SAMPLE_COPY_STEPS), and one ENERGY over both
-; (model_eval_steps = sample_len*SAMPLE_COPY_STEPS + terms*MODEL_TERM_STEPS).
+; (model_eval_steps = sample_len*SAMPLE_COPY_STEPS + linear*MODEL_TERM_STEPS,
+; the model having no quadratic terms).
 ; This vector pins the total charged for that walk, not just the resulting
 ; energy.
 

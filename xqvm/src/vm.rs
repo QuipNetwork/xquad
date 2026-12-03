@@ -1186,6 +1186,17 @@ impl Vm {
         Ok(())
     }
 
+    /// Charge the step cost of one linear write into `reg`: a coefficient
+    /// write on a model, an indexed write (`VEC_WRITE_STEPS`, PROVISIONAL) on
+    /// a sample's assignment.
+    fn charge_line_write_steps(&mut self, pos: usize, reg: Register) -> Result<(), Error> {
+        match self.reg(reg) {
+            RegVal::Model(_) => self.charge_steps(pos, COEFF_WRITE_STEPS),
+            RegVal::Sample(_) => self.charge_steps(pos, metering::VEC_WRITE_STEPS),
+            _ => Ok(()),
+        }
+    }
+
     /// Charge the worst-case cost of an equality expansion over `n` terms.
     /// See [`equality_expansion_bytes`].
     fn charge_equality_expansion(&mut self, pos: usize, n: usize) -> Result<(), Error> {
@@ -2196,6 +2207,9 @@ impl Vm {
     fn exec_vec_set(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let val = self.pop(pos)?;
         let idx = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::VecInt(_)) {
+            self.charge_steps(pos, metering::VEC_WRITE_STEPS)?;
+        }
         let vec = self
             .reg_mut(reg)
             .as_vec_int_mut()
@@ -2366,7 +2380,7 @@ impl Vm {
         let val = self.pop(pos)?;
         let i = self.pop(pos)?;
         self.charge_coefficient(pos, reg, LINEAR_ENTRY_BYTES)?;
-        self.charge_coefficient_steps(pos, reg)?;
+        self.charge_line_write_steps(pos, reg)?;
         let mut grid = self
             .reg_mut(reg)
             .as_xqmx_grid_mut()
@@ -2386,7 +2400,7 @@ impl Vm {
         let delta = self.pop(pos)?;
         let i = self.pop(pos)?;
         self.charge_coefficient(pos, reg, LINEAR_ENTRY_BYTES)?;
-        self.charge_coefficient_steps(pos, reg)?;
+        self.charge_line_write_steps(pos, reg)?;
         let mut grid = self
             .reg_mut(reg)
             .as_xqmx_grid_mut()
@@ -3065,8 +3079,8 @@ impl Vm {
         // The model register is checked before the sample register, in
         // operand order, so that a program holding the wrong type in both
         // sees the model register's error. The order is normative -- see `spec/xqvm/METERING.md` (Conformance).
-        let terms = match self.reg(model) {
-            RegVal::Model(m) => m.linear_len().saturating_add(m.quadratic_len()),
+        let (linear, quadratic) = match self.reg(model) {
+            RegVal::Model(m) => (m.linear_len(), m.quadratic_len()),
             other => {
                 return Err(Error::RegisterType {
                     reg: model.slot(),
@@ -3085,7 +3099,10 @@ impl Vm {
                 });
             }
         };
-        self.charge_steps(pos, model_eval_steps(widen(sample_len), widen(terms)))?;
+        self.charge_steps(
+            pos,
+            model_eval_steps(widen(sample_len), widen(linear), widen(quadratic)),
+        )?;
         let (RegVal::Model(m), RegVal::Sample(s)) = (self.reg(model), self.reg(sample)) else {
             unreachable!("model and sample register types checked above")
         };

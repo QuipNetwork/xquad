@@ -52,7 +52,7 @@ charge is tested, and `1 + (2^64 - 1)` is not representable.
 
 ## The Constants
 
-The nine constants below live in `xqvm/src/metering.rs`.
+The eleven constants below live in `xqvm/src/metering.rs`.
 `xqvm/tests/metering_spec.rs` checks them against this table, name for name
 and value for value. Changing a value here is a breaking change to
 observable behaviour and must be made in both places at once.
@@ -66,6 +66,8 @@ observable behaviour and must be made in both places at once.
 | `MODEL_LOOKUP_STEPS` | 11 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
 | `MODEL_QUAD_LOOKUP_STEPS` | 19 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
 | `VEC_LOOKUP_STEPS` | 8 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
+| `VEC_WRITE_STEPS` | 3 | PROVISIONAL. One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
+| `MODEL_QUAD_TERM_STEPS` | 3 | PROVISIONAL. One quadratic model term accumulated into an energy. |
 | `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
@@ -123,6 +125,13 @@ machine at 62 to 69 ns a cell (strides of 11 and 144 keys): a scan's lookups
 are independent, so the CPU overlaps their misses, and a cell costs less
 than a lone dependent lookup.
 
+`VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` are PROVISIONAL, pending the
+validator's benchmarks on its next reference run. An indexed write at
+random over a structure at the cap is estimated at about 80 ns from the
+same machine's sample-fill measurements, so 4 steps with the base step;
+an `ENERGY` quadratic term reads the sample at two variables whose `j` can
+scatter, priced like a grid cell, 3 steps, since its reads are independent.
+
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
 and `coeff_rmw_ns` the read-modify-write one (`ADDLINE`, `ADDQUAD`, and every
@@ -159,8 +168,9 @@ work it prices, and ordered against the instruction's faults by
 | `GETLINE` | One `MODEL_LOOKUP_STEPS` on a model register, one `VEC_LOOKUP_STEPS` on a sample register | `MODEL_LOOKUP_STEPS` or `VEC_LOOKUP_STEPS` |
 | `GETQUAD` | One `MODEL_QUAD_LOOKUP_STEPS` (the register must be a model) | `MODEL_QUAD_LOOKUP_STEPS` |
 | `VECGET` | One `VEC_LOOKUP_STEPS` on a `vec<int>` register | `VEC_LOOKUP_STEPS` |
-| `SETLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
-| `ADDLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
+| `SETLINE` | One `COEFF_WRITE_STEPS` on a model target, one `VEC_WRITE_STEPS` on a sample target | `COEFF_WRITE_STEPS` or `VEC_WRITE_STEPS` |
+| `ADDLINE` | One `COEFF_WRITE_STEPS` on a model target, one `VEC_WRITE_STEPS` on a sample target | `COEFF_WRITE_STEPS` or `VEC_WRITE_STEPS` |
+| `VECSET` | One `VEC_WRITE_STEPS` on a `vec<int>` register | `VEC_WRITE_STEPS` |
 | `SETQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `ADDQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `ROWSUM` | One `GRID_CELL_STEPS` per cell of the row it scans | `cols * GRID_CELL_STEPS` |
@@ -175,7 +185,7 @@ work it prices, and ordered against the instruction's faults by
 | `EXCLUDE` | One `COEFF_WRITE_STEPS` for the quadratic term it writes | `COEFF_WRITE_STEPS` |
 | `IMPLIES` | Two `COEFF_WRITE_STEPS`, for the linear and the quadratic term it writes | `2 * COEFF_WRITE_STEPS` |
 | `REDUCE` | Four `COEFF_WRITE_STEPS`, for the three quadratic and one linear term the Rosenberg reduction writes | `4 * COEFF_WRITE_STEPS` |
-| `ENERGY` | Cost of reading the sample and accumulating every model term | [`model_eval_steps`](#model_eval_steps)`(sample_len, terms)` |
+| `ENERGY` | Cost of reading the sample and accumulating every model term | [`model_eval_steps`](#model_eval_steps)`(sample_len, linear, quadratic)` |
 | `RANGE` (empty loop) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 | `ITER` (empty slice) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 
@@ -264,17 +274,20 @@ unbounded work for free.
 ### `model_eval_steps`
 
 ```
-model_eval_steps(sample_len, terms) = sample_len * SAMPLE_COPY_STEPS
-                                     + terms * MODEL_TERM_STEPS
+model_eval_steps(sample_len, linear, quadratic) = sample_len * SAMPLE_COPY_STEPS
+                                                + linear * MODEL_TERM_STEPS
+                                                + quadratic * MODEL_QUAD_TERM_STEPS
 ```
 
-`terms` is the model's linear-entry count plus its quadratic-entry count:
-the number of its non-zero coefficients, since a write that leaves a
-coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)). The
-same two counts are `linear_len` and `quadratic_len` below.
+`linear` and `quadratic` are the model's linear-entry and quadratic-entry
+counts: the number of its non-zero coefficients of each kind, since a write
+that leaves a coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)).
+They are `linear_len` and `quadratic_len` below. A quadratic term reads the
+sample at two variables, so it is priced at `MODEL_QUAD_TERM_STEPS`
+(PROVISIONAL).
 Both multiplications and the addition saturate. This charges for `ENERGY`
 reading the sample in its register (`sample_len` elements) and
-accumulating every model term into the energy (`terms` terms); both halves
+accumulating every model term into the energy (`linear + quadratic` terms); both halves
 are computed and charged before either the read or the accumulation begins.
 The sample is read in place: `ENERGY` allocates nothing that scales with
 the sample or the model, so it charges no memory.
