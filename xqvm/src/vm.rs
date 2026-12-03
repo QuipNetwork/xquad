@@ -2340,6 +2340,9 @@ impl Vm {
 
     fn exec_get_line(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let i = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::Model(_)) {
+            self.charge_steps(pos, metering::MODEL_LOOKUP_STEPS)?;
+        }
         let grid = self
             .reg(reg)
             .as_xqmx_grid()
@@ -2409,6 +2412,9 @@ impl Vm {
     fn exec_get_quad(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let j = self.pop(pos)?;
         let i = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::Model(_)) {
+            self.charge_steps(pos, metering::MODEL_LOOKUP_STEPS)?;
+        }
         let m = self.reg(reg).as_model().map_err(|e| Error::RegisterType {
             reg: reg.slot(),
             expected: "model",

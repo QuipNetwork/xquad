@@ -66,6 +66,16 @@ pub const MODEL_TERM_STEPS: u64 = 1;
 /// surfaces it prices.
 pub const GRID_CELL_STEPS: u64 = 3;
 
+/// Extra cost of one model-surface coefficient read: `GETLINE` or `GETQUAD`
+/// on a model, a sparse-map lookup. With the base step it totals
+/// `GRID_CELL_STEPS`, the price the grid scans pay for the same lookup
+/// (W3-008, R16 M1). A sample read is a vec index and pays no extra.
+///
+/// A literal, so `tests/metering_spec.rs` reads it against the spec table;
+/// the assertion below ties it to the constants it derives from.
+pub const MODEL_LOOKUP_STEPS: u64 = 2;
+const _: () = assert!(MODEL_LOOKUP_STEPS == GRID_CELL_STEPS - BASE_STEPS);
+
 /// Cost of writing one element of a sample buffer.
 pub const SAMPLE_COPY_STEPS: u64 = 1;
 
