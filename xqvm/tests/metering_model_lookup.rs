@@ -17,9 +17,10 @@
 
 //! W3-008 (QUI-2543, R16 M1): a `GETLINE`/`GETQUAD` on a model is a
 //! sparse-map lookup, the same work `ROWSUM`/`COLSUM`/`ROWFIND`/`COLFIND`
-//! price at `GRID_CELL_STEPS` per cell, so one lookup is charged at least
-//! `GRID_CELL_STEPS` too. A `GETLINE` on a sample is a vec index and stays
-//! at the base step.
+//! price at `GRID_CELL_STEPS` per cell with dispatch isolated out, so one
+//! lookup is charged its dispatch plus one cell, `BASE_STEPS +
+//! GRID_CELL_STEPS`. A `GETLINE` on a sample is a vec index and stays at the
+//! base step.
 
 #![expect(
     unused_results,
@@ -73,21 +74,21 @@ fn probe_steps(setup: &[u8], probe: I, filler: &[I]) -> u64 {
 }
 
 #[test]
-fn m1_getline_on_a_model_costs_at_least_one_grid_cell() {
+fn m1_getline_on_a_model_costs_its_dispatch_plus_one_grid_cell() {
     let mut setup = Vec::new();
     push(&mut setup, 1024);
     op(&mut setup, I::Bqmx { reg: R(0) });
     push(&mut setup, 7);
     let charged = probe_steps(&setup, I::GetLine { reg: R(0) }, &[I::Nop {}]);
-    assert!(
-        charged >= GRID_CELL_STEPS,
-        "GETLINE on a model charged {charged} step(s); one model-surface lookup is priced \
-         at GRID_CELL_STEPS = {GRID_CELL_STEPS} inside a grid scan"
+    assert_eq!(
+        charged,
+        BASE_STEPS + GRID_CELL_STEPS,
+        "GETLINE on a model pays its dispatch plus one isolated grid cell"
     );
 }
 
 #[test]
-fn m1_getquad_on_a_model_costs_at_least_one_grid_cell() {
+fn m1_getquad_on_a_model_costs_its_dispatch_plus_one_grid_cell() {
     let mut setup = Vec::new();
     push(&mut setup, 1024);
     op(&mut setup, I::Bqmx { reg: R(0) });
@@ -95,9 +96,10 @@ fn m1_getquad_on_a_model_costs_at_least_one_grid_cell() {
     push(&mut setup, 9);
     // The filler keeps the same stack effect (pop 2, push 1) at 1 step: POP.
     let charged = probe_steps(&setup, I::GetQuad { reg: R(0) }, &[I::Pop {}]);
-    assert!(
-        charged >= GRID_CELL_STEPS,
-        "GETQUAD on a model charged {charged} step(s), below GRID_CELL_STEPS = {GRID_CELL_STEPS}"
+    assert_eq!(
+        charged,
+        BASE_STEPS + GRID_CELL_STEPS,
+        "GETQUAD on a model pays its dispatch plus one isolated grid cell"
     );
 }
 
