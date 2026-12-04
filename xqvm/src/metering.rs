@@ -78,14 +78,16 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// step (W3-008), raised to 6 by the cache margin below. A grid scan's cells
 /// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses.
 ///
-/// The cache margin, for validators whose caches are smaller than the
+/// The cache margin, for validators whose L3 or memory is slower than the
 /// reference machine's: a one-line read of a vec or a sample's assignment
 /// charges at least 2 steps in all (`VEC_LOOKUP_STEPS` at least 1), and a
 /// descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model) charges
 /// one step above the rule. A model's tree at the cap is about 0.7 MiB,
-/// four to six dependent cache lines a lookup, which a validator whose L2
-/// can't hold it pays in full; at the rule alone `GETLINE` would keep only
-/// 48 ns of headroom (claude, on the final charges).
+/// past even the reference machine's 512 KiB L2, so its four to six
+/// dependent cache lines a lookup already come from L3 or memory there, and
+/// a validator whose L3 or memory is slower pays more for each; at the rule
+/// alone `GETLINE` would keep only 48 ns of headroom (claude and mythos, on
+/// the final charges).
 ///
 /// Literals, so `tests/metering_spec.rs` reads them against the spec table.
 pub const MODEL_LOOKUP_STEPS: u64 = 5;

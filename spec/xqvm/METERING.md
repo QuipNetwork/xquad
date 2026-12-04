@@ -116,14 +116,16 @@ machine (bot `0cc95c2`), takes out the link's other opcodes and its program
 load (each of the link's instructions at the per-byte price), and charges
 `ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at the runtime's
 per-step price of 29.50 ns. On top of the rule, a cache margin for
-validators whose caches are smaller than the reference machine's:
+validators whose L3 or memory is slower than the reference machine's:
 - a one-line read of a vec or a sample's assignment charges at least 2
   steps in all, which lifts `VEC_LOOKUP_STEPS` from 0 to 1;
 - a descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model)
   charges one step above the rule. A model's tree at the cap is about
-  0.7 MiB, four to six dependent cache lines a lookup, which a validator
-  whose L2 can't hold it pays in full; at the rule alone `GETLINE` would
-  keep only 48 ns of headroom (claude, on the final charges).
+  0.7 MiB, past even the reference machine's 512 KiB L2, so its four to six
+  dependent cache lines a lookup already come from L3 or memory there, and
+  a validator whose L3 or memory is slower pays more for each; at the rule
+  alone `GETLINE` would keep only 48 ns of headroom (claude and mythos, on
+  the final charges).
 
 `GETQUAD`'s 6 has a second reason (mythos finding 2): the rule's 4.895 steps
 sit 2% inside 5, and its benchmark under-represents it -- its `PUSH` is
