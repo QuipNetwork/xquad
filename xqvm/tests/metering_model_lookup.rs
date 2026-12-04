@@ -18,7 +18,7 @@
 //! W3-008 (QUI-2543): a single lookup into a register structure is charged
 //! what a dependent chain of them costs on the reference machine, with 25%
 //! headroom and at least one step above the base (`spec/xqvm/METERING.md`,
-//! bot `0cc95c2`): `GETLINE` on a model 5 steps, `GETQUAD` 6, and `VECGET` or
+//! bot `0cc95c2`): `GETLINE` on a model 6 steps, `GETQUAD` 6, and `VECGET` or
 //! `GETLINE` on a sample 2.
 
 #![expect(
@@ -80,7 +80,7 @@ fn m1_getline_on_a_model_costs_its_calibrated_lookup() {
     push(&mut setup, 7);
     let charged = probe_steps(&setup, I::GetLine { reg: R(0) }, &[I::Nop {}]);
     assert_eq!(charged, BASE_STEPS + MODEL_LOOKUP_STEPS);
-    assert_eq!(charged, 5);
+    assert_eq!(charged, 6);
 }
 
 #[test]

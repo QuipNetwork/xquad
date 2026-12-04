@@ -75,24 +75,31 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// the link's measured cost less its program load (one instruction at the
 /// embedder's per-byte price), 99.2 ns, with 25% headroom at the per-step
 /// price (29.50 ns), `ceil(1.25 * 99,175 / 29,504) = 5` steps with the base
-/// step (W3-008). A grid scan's cells (`GRID_CELL_STEPS`) are independent,
-/// so the CPU overlaps their misses.
+/// step (W3-008), raised to 6 by the cache margin below. A grid scan's cells
+/// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses.
 ///
-/// Every lookup constant is at least 1: an opcode whose work is a memory
-/// lookup charges at least one step above its base, for validators whose
-/// caches are smaller than the reference machine's.
+/// The cache margin, for validators whose caches are smaller than the
+/// reference machine's: a one-line read of a vec or a sample's assignment
+/// charges at least 2 steps in all (`VEC_LOOKUP_STEPS` at least 1), and a
+/// descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model) charges
+/// one step above the rule. A model's tree at the cap is about 0.7 MiB,
+/// four to six dependent cache lines a lookup, which a validator whose L2
+/// can't hold it pays in full; at the rule alone `GETLINE` would keep only
+/// 48 ns of headroom (claude, on the final charges).
 ///
 /// Literals, so `tests/metering_spec.rs` reads them against the spec table.
-pub const MODEL_LOOKUP_STEPS: u64 = 4;
+pub const MODEL_LOOKUP_STEPS: u64 = 5;
 
 /// Extra cost of one model quadratic-coefficient read: `GETQUAD`, a lookup
 /// keyed by a pair. Calibrated as `MODEL_LOOKUP_STEPS` (the validator's
 /// `execute_model_getquad_chain`, bot `0cc95c2`: 115.5 ns a lookup after its
 /// `PUSH` and program load): `ceil(1.25 * 115,530 / 29,504) = 5` steps with
-/// the base step by the rule, raised to 6 (mythos finding 2): the rule's
-/// 4.895 sits 2% inside 5, and the bench under-represents the lookup. Its
-/// `PUSH` is credited at a bare step, its keys resolve on their first
-/// component, and its model holds 16,379 pairs of the 21,845 the cap allows.
+/// the base step by the rule, 6 in all for two reasons: the cache margin's
+/// step above the rule for a model descent (see `MODEL_LOOKUP_STEPS`), and
+/// mythos finding 2 -- the rule's 4.895 sits 2% inside 5, and the bench
+/// under-represents the lookup: its `PUSH` is credited at a bare step, its
+/// keys resolve on their first component, and its model holds 16,379 pairs
+/// of the 21,845 the cap allows.
 pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 5;
 
 /// Extra cost of one indexed read of a vec: `VECGET` on a `vec<int>`, and
