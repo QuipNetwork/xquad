@@ -60,7 +60,7 @@ observable behaviour and must be made in both places at once.
 | `COEFF_WRITE_STEPS` | 13 | One coefficient written into a model's sparse map. |
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
-| `MODEL_LOOKUP_STEPS` | 4 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
+| `MODEL_LOOKUP_STEPS` | 5 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
 | `MODEL_QUAD_LOOKUP_STEPS` | 5 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
 | `VEC_LOOKUP_STEPS` | 1 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
 | `VEC_WRITE_STEPS` | 2 | One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
@@ -112,18 +112,24 @@ sample. The validator measures one benchmark per shape on its reference
 machine (bot `0cc95c2`), takes out the link's other opcodes and its program
 load (one instruction at the per-byte price), and charges
 `ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at the runtime's
-per-step price of 29.50 ns. An opcode whose work is a memory lookup charges
-at least one step above its base, for validators whose caches are smaller
-than the reference machine's; that lifts `VEC_LOOKUP_STEPS` from 0 to 1.
-`GETQUAD` is raised one step above its rule, to 6 in all (mythos finding
-2): the rule's 4.895 steps sit 2% inside 5, and its benchmark
-under-represents it -- its `PUSH` is credited at a bare step, its keys
-resolve on their first component, and its model holds 16,379 pairs of the
-21,845 the cap allows.
+per-step price of 29.50 ns. On top of the rule, a cache margin for
+validators whose caches are smaller than the reference machine's:
+- a one-line read of a vec or a sample's assignment charges at least 2
+  steps in all, which lifts `VEC_LOOKUP_STEPS` from 0 to 1;
+- a descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model)
+  charges one step above the rule. A model's tree at the cap is about
+  0.7 MiB, four to six dependent cache lines a lookup, which a validator
+  whose L2 can't hold it pays in full; at the rule alone `GETLINE` would
+  keep only 48 ns of headroom (claude, on the final charges).
+
+`GETQUAD`'s 6 has a second reason (mythos finding 2): the rule's 4.895 steps
+sit 2% inside 5, and its benchmark under-represents it -- its `PUSH` is
+credited at a bare step, its keys resolve on their first component, and its
+model holds 16,379 pairs of the 21,845 the cap allows.
 
 | Operation | Measured | Total steps | Constant |
 |-----------|---------:|------------:|----------|
-| `GETLINE` on a model | 99.2 ns | 5 | `MODEL_LOOKUP_STEPS = 4` |
+| `GETLINE` on a model | 99.2 ns | 5, so 6 | `MODEL_LOOKUP_STEPS = 5` |
 | `GETQUAD` | 115.5 ns | 5, so 6 | `MODEL_QUAD_LOOKUP_STEPS = 5` |
 | `VECGET` | 21.5 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
 | `GETLINE` on a sample | 21.8 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
