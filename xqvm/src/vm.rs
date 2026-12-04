@@ -1187,7 +1187,7 @@ impl Vm {
     }
 
     /// Charge the step cost of one linear write into `reg`: a coefficient
-    /// write on a model, an indexed write (`VEC_WRITE_STEPS`, PROVISIONAL) on
+    /// write on a model, an indexed write (`VEC_WRITE_STEPS`) on
     /// a sample's assignment.
     fn charge_line_write_steps(&mut self, pos: usize, reg: Register) -> Result<(), Error> {
         match self.reg(reg) {

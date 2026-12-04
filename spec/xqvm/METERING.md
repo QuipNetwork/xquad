@@ -63,11 +63,11 @@ observable behaviour and must be made in both places at once.
 | `COEFF_WRITE_STEPS` | 13 | One coefficient written into a model's sparse map. |
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
-| `MODEL_LOOKUP_STEPS` | 11 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
-| `MODEL_QUAD_LOOKUP_STEPS` | 19 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
-| `VEC_LOOKUP_STEPS` | 8 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
-| `VEC_WRITE_STEPS` | 3 | PROVISIONAL. One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
-| `MODEL_QUAD_TERM_STEPS` | 3 | PROVISIONAL. One quadratic model term accumulated into an energy. |
+| `MODEL_LOOKUP_STEPS` | 4 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
+| `MODEL_QUAD_LOOKUP_STEPS` | 4 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
+| `VEC_LOOKUP_STEPS` | 1 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
+| `VEC_WRITE_STEPS` | 2 | One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
+| `MODEL_QUAD_TERM_STEPS` | 1 | One quadratic model term accumulated into an energy. |
 | `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
@@ -103,34 +103,37 @@ populated so that every lookup hits: a scan over a sparse row can
 short-circuit on misses, and calibrating against that would price the scan
 below what a program that populates its grid actually costs.
 
-`MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS` and `VEC_LOOKUP_STEPS` are
-calibrated differently, against the embedder's per-step price rather than
-`NOP` (W3-008). A single lookup is priced as the worst a program can make
-it: a dependent chain, each read's result the next read's index, over a
-structure just under the VM memory cap. Every read then waits for the last
-and misses the cache; nothing overlaps or prefetches it. The validator
-measures one benchmark per lookup on its reference machine (bot `0029a69`)
-and charges each `ceil(1.25 * measured / 29,370)` steps with the base step,
-25% headroom at the runtime's per-step price of 29.37 ns:
+`MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS`, `VEC_LOOKUP_STEPS`,
+`VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` are calibrated differently,
+against the embedder's per-step price rather than `NOP` (W3-008). Each
+opcode is priced as the worst a program can make it, over a structure just
+under the VM memory cap: a read as a dependent chain, each read's result
+the next read's index, so every read waits for the last and nothing
+overlaps or prefetches it; a write at scattered independent indices; an
+`ENERGY` quadratic term over a model whose terms' reads scatter across the
+sample. The validator measures one benchmark per shape on its reference
+machine (bot `0cc95c2`), takes out the link's other opcodes and its program
+load (one instruction at the per-byte price), and charges
+`ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at the runtime's
+per-step price of 29.50 ns. An opcode whose work is a memory lookup charges
+at least one step above its base, for validators whose caches are smaller
+than the reference machine's; that lifts `VEC_LOOKUP_STEPS` from 0 to 1.
 
-| Lookup | Measured per read | Total steps | Extra constant |
-|--------|-------------------:|------------:|----------------|
-| `GETLINE` on a model | 259.8 ns | 12 | `MODEL_LOOKUP_STEPS = 11` |
-| `GETQUAD` | 464.1 ns | 20 | `MODEL_QUAD_LOOKUP_STEPS = 19` |
-| `VECGET` | 198.4 ns | 9 | `VEC_LOOKUP_STEPS = 8` |
-| `GETLINE` on a sample | 191.1 ns | 9 | `VEC_LOOKUP_STEPS = 8` |
+| Operation | Measured | Total steps | Constant |
+|-----------|---------:|------------:|----------|
+| `GETLINE` on a model | 99.2 ns | 5 | `MODEL_LOOKUP_STEPS = 4` |
+| `GETQUAD` | 115.5 ns | 5 | `MODEL_QUAD_LOOKUP_STEPS = 4` |
+| `VECGET` | 21.5 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
+| `GETLINE` on a sample | 21.8 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
+| `VECSET` | 37.8 ns | 2 | |
+| `SETLINE` on a sample | 44.8 ns | 2 | |
+| `ADDLINE` on a sample | 51.3 ns | 3 | `VEC_WRITE_STEPS = 2` (the dearest write) |
+| `ENERGY` quadratic term | 14.1 to 14.5 ns | 1 | `MODEL_QUAD_TERM_STEPS = 1` |
 
 The grid scans keep `GRID_CELL_STEPS = 3` a cell, measured on the same
-machine at 62 to 69 ns a cell (strides of 11 and 144 keys): a scan's lookups
-are independent, so the CPU overlaps their misses, and a cell costs less
-than a lone dependent lookup.
-
-`VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` are PROVISIONAL, pending the
-validator's benchmarks on its next reference run. An indexed write at
-random over a structure at the cap is estimated at about 80 ns from the
-same machine's sample-fill measurements, so 4 steps with the base step;
-an `ENERGY` quadratic term reads the sample at two variables whose `j` can
-scatter, priced like a grid cell, 3 steps, since its reads are independent.
+machine at 61.5 and 66.6 ns a cell (strides of 11 and 144 keys), 3 steps by
+the same rule: a scan's lookups are independent, so the CPU overlaps their
+misses.
 
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
@@ -283,8 +286,8 @@ model_eval_steps(sample_len, linear, quadratic) = sample_len * SAMPLE_COPY_STEPS
 counts: the number of its non-zero coefficients of each kind, since a write
 that leaves a coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)).
 They are `linear_len` and `quadratic_len` below. A quadratic term reads the
-sample at two variables, so it is priced at `MODEL_QUAD_TERM_STEPS`
-(PROVISIONAL).
+sample at two variables, so it is priced at `MODEL_QUAD_TERM_STEPS`, which
+measures the same as a linear term.
 Both multiplications and the addition saturate. This charges for `ENERGY`
 reading the sample in its register (`sample_len` elements) and
 accumulating every model term into the energy (`linear + quadratic` terms); both halves

@@ -10,12 +10,12 @@
 ; absent entry, an ADDQUAD that cancels (through the swapped pair), and an
 ; EXCLUDE expansion that cancels -- and each is still charged its
 ; COEFF_WRITE_STEPS. Only quadratic[(0,2)] survives, so one quadratic term
-; and ENERGY costs 1 + 3 + 3 = 7 steps. A VM that kept the zeroed entries
-; would count 3 linear and 3 quadratic terms and charge 16, for 204.
+; and ENERGY costs 1 + 3 + 1 = 5 steps. A VM that kept the zeroed entries
+; would count 3 linear and 3 quadratic terms and charge 10, for 196.
 ;
 ; Steps: 2 for the model, 5 linear writes at 16 and 5 quadratic writes
-; (EXCLUDE included) at 17, 5 for the sample and 12 for its two writes
-; (VEC_WRITE_STEPS), 7 for ENERGY, 3 for the output and 1 for HALT: 195.
+; (EXCLUDE included) at 17, 5 for the sample and 10 for its two writes
+; (VEC_WRITE_STEPS), 5 for ENERGY, 3 for the output and 1 for HALT: 191.
 
 PUSH 3
 BQMX r0

@@ -71,45 +71,52 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// make it -- a dependent chain, each read's result the next read's index,
 /// over a model just under the VM memory cap -- which no prefetch or
 /// overlap can hide. Calibrated from that benchmark on the reference
-/// machine (the validator's `execute_model_getline_chain`, bot `0029a69`:
-/// 259.8 ns a lookup) with 25% headroom at the runtime's per-step price
-/// (29.37 ns): `ceil(1.25 * 259,804 / 29,370) = 12` steps with the base step
-/// (W3-008). A grid scan's cells (`GRID_CELL_STEPS`) are cheaper per lookup:
-/// they are independent, so the CPU overlaps their misses.
+/// machine (the validator's `execute_model_getline_chain`, bot `0cc95c2`):
+/// the link's measured cost less its program load (one instruction at the
+/// embedder's per-byte price), 99.2 ns, with 25% headroom at the per-step
+/// price (29.50 ns), `ceil(1.25 * 99,175 / 29,504) = 5` steps with the base
+/// step (W3-008). A grid scan's cells (`GRID_CELL_STEPS`) are independent,
+/// so the CPU overlaps their misses.
+///
+/// Every lookup constant is at least 1: an opcode whose work is a memory
+/// lookup charges at least one step above its base, for validators whose
+/// caches are smaller than the reference machine's.
 ///
 /// Literals, so `tests/metering_spec.rs` reads them against the spec table.
-pub const MODEL_LOOKUP_STEPS: u64 = 11;
+pub const MODEL_LOOKUP_STEPS: u64 = 4;
 
 /// Extra cost of one model quadratic-coefficient read: `GETQUAD`, a lookup
 /// keyed by a pair. Calibrated as `MODEL_LOOKUP_STEPS` (the validator's
-/// `execute_model_getquad_chain`, bot `0029a69`: 464.1 ns a lookup after its
-/// `PUSH`): `ceil(1.25 * 464,132 / 29,370) = 20` steps with the base step.
-pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 19;
+/// `execute_model_getquad_chain`, bot `0cc95c2`: 115.5 ns a lookup after its
+/// `PUSH` and program load): `ceil(1.25 * 115,530 / 29,504) = 5` steps with
+/// the base step.
+pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 4;
 
 /// Extra cost of one indexed read of a vec: `VECGET` on a `vec<int>`, and
 /// `GETLINE` on a sample's assignment. Calibrated as `MODEL_LOOKUP_STEPS`
-/// from dependent chains over a structure just under the VM memory cap (the
-/// validator's `execute_vecget_chain` and `execute_sample_getline_chain`, bot
-/// `0029a69`: 198.4 and 191.1 ns a read): `ceil(1.25 * 198,420 / 29,370) =
-/// 9` steps with the base step, so 8 extra.
-pub const VEC_LOOKUP_STEPS: u64 = 8;
+/// (the validator's `execute_vecget_chain` and `execute_sample_getline_chain`,
+/// bot `0cc95c2`: 21.5 and 21.8 ns a read): `ceil(1.25 * 21,849 / 29,504) =
+/// 1` step with the base step, raised to 2 by the one-step minimum.
+pub const VEC_LOOKUP_STEPS: u64 = 1;
 
-/// PROVISIONAL (W3-008): extra cost of one indexed write into a vec --
-/// `VECSET` on a `vec<int>`, and `SETLINE` or `ADDLINE` on a sample's
-/// assignment. Writes at independent random indices over a structure at the
-/// VM memory cap miss the cache like reads do. Estimated from the reference
-/// machine's sample-fill intercept (bot `0029a69`: about 80 ns a write) as
-/// `ceil(1.25 * 80 / 29.37) = 4` steps with the base step, pending the
-/// validator's write benchmarks on the next bot run.
-pub const VEC_WRITE_STEPS: u64 = 3;
+/// Extra cost of one indexed write into a vec: `VECSET` on a `vec<int>`, and
+/// `SETLINE` or `ADDLINE` on a sample's assignment (W3-008). Calibrated from
+/// writes at independent scattered indices over a structure just under the
+/// VM memory cap (the validator's `execute_vecset_scattered`,
+/// `execute_sample_setline_scattered` and `execute_sample_addline_scattered`,
+/// bot `0cc95c2`: 37.8, 44.8 and 51.3 ns a write after the link's two
+/// `PUSH`es and program load), priced at the dearest, `ADDLINE`'s:
+/// `ceil(1.25 * 51,325 / 29,504) = 3` steps with the base step.
+pub const VEC_WRITE_STEPS: u64 = 2;
 
-/// PROVISIONAL (W3-008): cost of one quadratic term in `ENERGY`, which reads
-/// the sample at both of the term's variables; a quadratic model's `j`s can
-/// scatter across the whole sample. Priced as a grid cell: the reads are
-/// independent, as a scan's are, so their misses overlap. Linear terms stay
-/// at `MODEL_TERM_STEPS`. Pending the validator's `ENERGY` benchmark on the
-/// next bot run.
-pub const MODEL_QUAD_TERM_STEPS: u64 = 3;
+/// Cost of one quadratic term in `ENERGY`, which reads the sample at both of
+/// the term's variables (W3-008). Calibrated from `ENERGY` over a model of
+/// only quadratic terms whose reads scatter across a sample at the VM memory
+/// cap (the validator's `execute_energy_scattered` and
+/// `execute_energy_sparse`, bot `0cc95c2`: 14.5 and 14.1 ns a term):
+/// `ceil(1.25 * 14,524 / 29,504) = 1` step, as a linear term
+/// (`MODEL_TERM_STEPS`).
+pub const MODEL_QUAD_TERM_STEPS: u64 = 1;
 
 /// Cost of writing one element of a sample buffer.
 pub const SAMPLE_COPY_STEPS: u64 = 1;

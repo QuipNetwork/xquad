@@ -17,8 +17,9 @@
 
 //! W3-008 (QUI-2543): a single lookup into a register structure is charged
 //! what a dependent chain of them costs on the reference machine, with 25%
-//! headroom (`spec/xqvm/METERING.md`): `GETLINE` on a model 12 steps,
-//! `GETQUAD` 20, and `VECGET` or `GETLINE` on a sample 9.
+//! headroom and at least one step above the base (`spec/xqvm/METERING.md`,
+//! bot `0cc95c2`): `GETLINE` on a model 5 steps, `GETQUAD` 5, and `VECGET` or
+//! `GETLINE` on a sample 2.
 
 #![expect(
     unused_results,
@@ -79,7 +80,7 @@ fn m1_getline_on_a_model_costs_its_calibrated_lookup() {
     push(&mut setup, 7);
     let charged = probe_steps(&setup, I::GetLine { reg: R(0) }, &[I::Nop {}]);
     assert_eq!(charged, BASE_STEPS + MODEL_LOOKUP_STEPS);
-    assert_eq!(charged, 12);
+    assert_eq!(charged, 5);
 }
 
 #[test]
@@ -92,7 +93,7 @@ fn m1_getquad_on_a_model_costs_its_calibrated_lookup() {
     // The filler keeps the same stack effect (pop 2, push 1) at 1 step: POP.
     let charged = probe_steps(&setup, I::GetQuad { reg: R(0) }, &[I::Pop {}]);
     assert_eq!(charged, BASE_STEPS + MODEL_QUAD_LOOKUP_STEPS);
-    assert_eq!(charged, 20);
+    assert_eq!(charged, 5);
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn m1_getline_on_a_sample_costs_a_vec_lookup() {
     push(&mut setup, 7);
     let charged = probe_steps(&setup, I::GetLine { reg: R(0) }, &[I::Nop {}]);
     assert_eq!(charged, BASE_STEPS + VEC_LOOKUP_STEPS);
-    assert_eq!(charged, 9);
+    assert_eq!(charged, 2);
 }
 
 #[test]
@@ -116,11 +117,11 @@ fn m1_vecget_costs_a_vec_lookup() {
     // The filler keeps the same stack effect (pop 1, push 1) at 1 step: NOP.
     let charged = probe_steps(&setup, I::VecGet { reg: R(0) }, &[I::Nop {}]);
     assert_eq!(charged, BASE_STEPS + VEC_LOOKUP_STEPS);
-    assert_eq!(charged, 9);
+    assert_eq!(charged, 2);
 }
 
-/// PROVISIONAL (W3-008): an indexed write into a vec, or into a sample's
-/// assignment, costs 4 steps.
+/// W3-008: an indexed write into a vec, or into a sample's assignment, costs
+/// 3 steps.
 #[test]
 fn w3_008_indexed_writes_cost_a_vec_write() {
     use xqvm::metering::VEC_WRITE_STEPS;
@@ -134,7 +135,7 @@ fn w3_008_indexed_writes_cost_a_vec_write() {
     let filler = [I::Pop {}, I::Pop {}];
     let vecset = probe_steps(&vec_setup, I::VecSet { reg: R(0) }, &filler);
     assert_eq!(vecset, BASE_STEPS + VEC_WRITE_STEPS);
-    assert_eq!(vecset, 4);
+    assert_eq!(vecset, 3);
     let mut sample_setup = Vec::new();
     push(&mut sample_setup, 1024);
     op(&mut sample_setup, I::Bsmx { reg: R(0) });
@@ -143,14 +144,13 @@ fn w3_008_indexed_writes_cost_a_vec_write() {
     for write in [I::SetLine { reg: R(0) }, I::AddLine { reg: R(0) }] {
         let charged = probe_steps(&sample_setup, write, &filler);
         assert_eq!(charged, BASE_STEPS + VEC_WRITE_STEPS, "{write:?}");
-        assert_eq!(charged, 4);
+        assert_eq!(charged, 3);
     }
 }
 
-/// PROVISIONAL (W3-008): each quadratic term of `ENERGY` costs 3 steps, each
-/// linear term 1.
+/// W3-008: each quadratic term of `ENERGY` costs 1 step, as a linear term.
 #[test]
-fn w3_008_energy_charges_a_quadratic_term_like_a_grid_cell() {
+fn w3_008_energy_charges_a_quadratic_term_one_step() {
     use xqvm::metering::{MODEL_QUAD_TERM_STEPS, MODEL_TERM_STEPS, SAMPLE_COPY_STEPS};
     let energy = |linear: &[i64], quadratic: &[(i64, i64)]| {
         let mut c = Vec::new();
@@ -186,5 +186,5 @@ fn w3_008_energy_charges_a_quadratic_term_like_a_grid_cell() {
         energy(&[], &[(0, 3), (1, 5)]) - base,
         2 * MODEL_QUAD_TERM_STEPS
     );
-    assert_eq!(MODEL_QUAD_TERM_STEPS, 3);
+    assert_eq!(MODEL_QUAD_TERM_STEPS, 1);
 }
