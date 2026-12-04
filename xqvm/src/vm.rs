@@ -3070,12 +3070,16 @@ impl Vm {
         // the sample slot is rejected. `spec/xqvm/HLF.md` (`ENERGY`
         // Computation) gives the formula.
         //
-        // Both halves of this are O(model): every sample element is read
-        // and every coefficient is accumulated. Charge for both before
-        // either happens, or a program can buy an arbitrarily large model
-        // walk for one step (QUI-1056). The sample is read in place, not
-        // copied: a copy would be a heap allocation the memory budget never
-        // sees.
+        // The charge has two O(model) parts: a step for each sample element
+        // and a step (`MODEL_TERM_STEPS`, or `MODEL_QUAD_TERM_STEPS` for a
+        // quadratic term) for each coefficient accumulated. Only the second
+        // is work: `ENERGY` reads the sample at each term's variables (`i`,
+        // and `j` for a quadratic term), not every element, so the
+        // per-element part is a conservative overcharge. Charge for both
+        // before either happens, or a program can buy an arbitrarily large
+        // model walk for one step (QUI-1056). The sample is read in place,
+        // not copied: a copy would be a heap allocation the memory budget
+        // never sees.
         // The model register is checked before the sample register, in
         // operand order, so that a program holding the wrong type in both
         // sees the model register's error. The order is normative -- see `spec/xqvm/METERING.md` (Conformance).
