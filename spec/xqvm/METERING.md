@@ -113,7 +113,7 @@ overlaps or prefetches it; a write at scattered independent indices; an
 `ENERGY` quadratic term over a model whose terms' reads scatter across the
 sample. The validator measures one benchmark per shape on its reference
 machine (bot `0cc95c2`), takes out the link's other opcodes and its program
-load (one instruction at the per-byte price), and charges
+load (each of the link's instructions at the per-byte price), and charges
 `ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at the runtime's
 per-step price of 29.50 ns. On top of the rule, a cache margin for
 validators whose caches are smaller than the reference machine's:
