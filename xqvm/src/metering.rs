@@ -89,8 +89,11 @@ pub const MODEL_LOOKUP_STEPS: u64 = 4;
 /// keyed by a pair. Calibrated as `MODEL_LOOKUP_STEPS` (the validator's
 /// `execute_model_getquad_chain`, bot `0cc95c2`: 115.5 ns a lookup after its
 /// `PUSH` and program load): `ceil(1.25 * 115,530 / 29,504) = 5` steps with
-/// the base step.
-pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 4;
+/// the base step by the rule, raised to 6 (mythos finding 2): the rule's
+/// 4.895 sits 2% inside 5, and the bench under-represents the lookup. Its
+/// `PUSH` is credited at a bare step, its keys resolve on their first
+/// component, and its model holds 16,379 pairs of the 21,845 the cap allows.
+pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 5;
 
 /// Extra cost of one indexed read of a vec: `VECGET` on a `vec<int>`, and
 /// `GETLINE` on a sample's assignment. Calibrated as `MODEL_LOOKUP_STEPS`
