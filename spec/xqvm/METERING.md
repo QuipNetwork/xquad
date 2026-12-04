@@ -288,10 +288,13 @@ that leaves a coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)).
 They are `linear_len` and `quadratic_len` below. A quadratic term reads the
 sample at two variables, so it is priced at `MODEL_QUAD_TERM_STEPS`, which
 measures the same as a linear term.
-Both multiplications and the addition saturate. This charges for `ENERGY`
-reading the sample in its register (`sample_len` elements) and
-accumulating every model term into the energy (`linear + quadratic` terms); both halves
-are computed and charged before either the read or the accumulation begins.
+Both multiplications and the addition saturate. The charge has two parts:
+a step for each of the sample's `sample_len` elements, and a step for each
+model term accumulated into the energy (`linear + quadratic` terms). Only
+the second is work: `ENERGY` reads the sample at each term's variables (`i`,
+and `j` for a quadratic term), not every element, so the per-element part
+is a conservative overcharge. Both parts are computed and charged before the
+accumulation begins.
 The sample is read in place: `ENERGY` allocates nothing that scales with
 the sample or the model, so it charges no memory.
 
