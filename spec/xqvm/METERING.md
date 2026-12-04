@@ -61,7 +61,7 @@ observable behaviour and must be made in both places at once.
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
 | `MODEL_LOOKUP_STEPS` | 4 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
-| `MODEL_QUAD_LOOKUP_STEPS` | 4 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
+| `MODEL_QUAD_LOOKUP_STEPS` | 5 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
 | `VEC_LOOKUP_STEPS` | 1 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
 | `VEC_WRITE_STEPS` | 2 | One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
 | `MODEL_QUAD_TERM_STEPS` | 1 | One quadratic model term accumulated into an energy. |
@@ -115,11 +115,16 @@ load (one instruction at the per-byte price), and charges
 per-step price of 29.50 ns. An opcode whose work is a memory lookup charges
 at least one step above its base, for validators whose caches are smaller
 than the reference machine's; that lifts `VEC_LOOKUP_STEPS` from 0 to 1.
+`GETQUAD` is raised one step above its rule, to 6 in all (mythos finding
+2): the rule's 4.895 steps sit 2% inside 5, and its benchmark
+under-represents it -- its `PUSH` is credited at a bare step, its keys
+resolve on their first component, and its model holds 16,379 pairs of the
+21,845 the cap allows.
 
 | Operation | Measured | Total steps | Constant |
 |-----------|---------:|------------:|----------|
 | `GETLINE` on a model | 99.2 ns | 5 | `MODEL_LOOKUP_STEPS = 4` |
-| `GETQUAD` | 115.5 ns | 5 | `MODEL_QUAD_LOOKUP_STEPS = 4` |
+| `GETQUAD` | 115.5 ns | 5, so 6 | `MODEL_QUAD_LOOKUP_STEPS = 5` |
 | `VECGET` | 21.5 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
 | `GETLINE` on a sample | 21.8 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
 | `VECSET` | 37.8 ns | 2 | |
