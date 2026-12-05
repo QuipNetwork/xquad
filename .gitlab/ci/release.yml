@@ -30,7 +30,8 @@
 #
 # Chain: release:validate -> release:crates -> release:pypi ->
 # release:notes (the last link only on a non-rc tag), with
-# release:macos-wheels as a second edge into release:pypi.
+# release:macos-wheels as a second edge into release:crates and
+# release:pypi.
 # release:prepare and release:auto-tag are standalone. release:prepare
 # is covered beside its own definition, at the end of this file.
 # release:auto-tag carries `needs: []`, so it
@@ -302,6 +303,11 @@ release:crates:
         - job: dependency-gate
           optional: true
         - release:validate
+        # Ordering only (`dependencies: []` below takes no artifact). A
+        # crates.io publish cannot be undone, so it waits until every
+        # artifact of the release has been built: without this edge a
+        # failed macOS build leaves the crates published and PyPI empty.
+        - release:macos-wheels
     <<: *on-release-tag
     dependencies: []
     timeout: 30m
@@ -320,8 +326,9 @@ release:crates:
 # `rust-toolchain`, its own Rust when the host has none (see hardware.yml's
 # routing note and scripts/ensure-rust-toolchain.sh). Python comes from uv,
 # not the host. Both wheels build on Apple Silicon; the x86_64 one is
-# checked under Rosetta when the runner has it, and the script says so when
-# it does not.
+# checked under Rosetta when the runner has it. When it does not, the
+# script warns, and on a tag it fails: the wheel would be published
+# unchecked.
 #
 # Runs on release tags (release:pypi needs it), on protected refs, and on
 # merge requests and branches that touch the wheel build
@@ -331,7 +338,9 @@ release:crates:
 #
 # `needs:` names nothing but the dependency gate, so on a tag it builds
 # while release:validate waits on hardware. An offline Mac pool stalls a
-# tag here, the risk hardware:metal already carries.
+# tag here, the risk hardware:metal already carries. release:crates and
+# release:pypi both need it, so neither registry is touched until the
+# macOS wheels exist.
 release:macos-wheels:
     stage: release
     tags: [macos, arm64]

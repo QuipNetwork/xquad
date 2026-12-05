@@ -98,7 +98,7 @@ Before cutting a tag:
    `release:validate` runs in CI, so it needs the same tooling that
    `.gitlab/ci/setup.yml` installs for that job:
 
-       uv tool install maturin==1.16.0 --with ziglang==0.17.1
+       uv tool install "maturin==$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile)" --with ziglang==0.17.1
        uv tool install 'twine>=6.1'
        bash scripts/install-cargo-tools.sh --only cargo-zigbuild
        rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
@@ -123,7 +123,9 @@ Before cutting a tag:
    `xquad vm run`. It needs rustup and uv only. The x86_64 wheel is
    checked under Rosetta; on a Mac without Rosetta the script warns
    that it was not checked, and that wheel has to be checked by hand on
-   an Intel Mac before it is published.
+   an Intel Mac before it is published. On a tag pipeline the script
+   fails instead of warning, so a release never uploads an unchecked
+   wheel.
 
 ## Cutting a release
 
@@ -472,11 +474,18 @@ and rerun the pipeline.
   that `CARGO_REGISTRY_TOKEN` has `Protected: yes`, that the tag
   matches the protected `v*` pattern, and that the `xquad` PyPI
   project's Trusted Publisher lists `env = release`.
-- **`release:pypi` never starts on the tag:** it also waits on
-  `release:macos-wheels`, which needs a runner from the `[macos, arm64]`
-  pool. A pending job there means no Mac in the pool is online; nothing
-  has been uploaded to PyPI yet, and the tag pipeline resumes once one
-  picks the job up.
+- **`release:crates` and `release:pypi` never start on the tag:** both
+  wait on `release:macos-wheels`, which needs a runner from the
+  `[macos, arm64]` pool. A pending job there means no Mac in the pool is
+  online; nothing has been published to either registry. GitLab fails a
+  job that stays pending with no runner, and CI retries it twice. If it
+  has failed by the time a Mac is back, retry `release:macos-wheels` by
+  hand and the chain continues.
+- **`release:macos-wheels` fails on the tag with `Rosetta is not
+  installed`:** the runner that took the job cannot run the x86_64
+  wheel, and a tag does not publish a wheel it has not checked. Retry
+  the job so another Mac takes it, or install Rosetta on that runner
+  (`softwareupdate --install-rosetta`).
 - **`release:pypi` fails before uploading with `expected one xquad wheel
   tagged ...`:** `dist/` was not exactly the sdist and the four release
   wheels, so nothing was uploaded. A missing macOS tag usually means

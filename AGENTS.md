@@ -419,7 +419,9 @@ graph that can be wrong -- keeping the protected refs unconditional
 means a wrong list costs a late signal on `main` rather than a shipped
 regression. Because any of them can be absent, every `needs:` edge into
 them is `optional: true`; GitLab refuses to create a pipeline whose job
-needs an absent job. The path lists, the per-clause reasoning, and the
+needs an absent job. The two edges into `release:macos-wheels`, from
+`release:crates` and `release:pypi`, are the exception: all three run on
+every release tag, so that job is never absent where they are present. The path lists, the per-clause reasoning, and the
 per-entry justification live in `.gitlab/ci/test.yml`'s "Path gating"
 section, beside `verify:substrate-deny` in `.gitlab/ci/verify.yml`, and
 beside `release:macos-wheels` in `.gitlab/ci/release.yml`. Local

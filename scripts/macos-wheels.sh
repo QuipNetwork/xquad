@@ -37,7 +37,9 @@
 # import xquad and xqffi, and run a program through the `xquad vm run` CLI.
 # The x86_64 wheel runs under Rosetta. On a host without Rosetta its check
 # is skipped with a warning, and the wheel has to be checked by hand before
-# it is published.
+# it is published. On a tag pipeline (CI_COMMIT_TAG set) that skip is an
+# error instead: release:pypi uploads these wheels as built, so a warning
+# in a job log would be all that stood between an unchecked wheel and PyPI.
 #
 # The wheels land in MACOS_WHEEL_DIR (default dist-macos/ at the repo root),
 # which release:pypi takes as an artifact and uploads with the Linux wheels.
@@ -52,7 +54,8 @@
 # Exit codes:
 #   0  -- both wheels built; the arm64 wheel, and the x86_64 wheel where
 #         Rosetta is present, passed the check
-#   1  -- a build failed, a wheel carries an unexpected tag, or a check failed
+#   1  -- a build failed, a wheel carries an unexpected tag, a check failed,
+#         or on a tag pipeline the x86_64 wheel could not be checked
 #   2  -- setup error (wrong host, missing tool, no maturin pin)
 
 set -euo pipefail
@@ -184,6 +187,12 @@ print(f"imported xquad and xqffi on {platform.machine()}")
 for row in "${WHEELS[@]}"; do
     read -r _ _ tag python_request <<<"${row}"
     if [[ "${tag}" == *_x86_64 ]] && ! has_rosetta; then
+        if [[ -n "${CI_COMMIT_TAG:-}" ]]; then
+            echo "ERROR: Rosetta is not installed; ${tag} was built but cannot be checked." >&2
+            echo "       This is the pipeline of tag ${CI_COMMIT_TAG}, and release:pypi uploads the wheel as built." >&2
+            echo "       Retry the job on a runner with Rosetta, or install it there (RELEASING.md)." >&2
+            exit 1
+        fi
         echo "warning: Rosetta is not installed; ${tag} was built but not checked." >&2
         echo "         Check it by hand on an Intel Mac before publishing (RELEASING.md)." >&2
         continue
