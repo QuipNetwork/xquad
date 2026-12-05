@@ -1,7 +1,7 @@
 # Release pipeline -- publishes the xquad toolchain to crates.io and
 # PyPI on every tag of the form `v<digit>...`.
 #
-# Six jobs. Four are chained by `needs:`, and two stand alone:
+# Seven jobs. Five are chained by `needs:`, and two stand alone:
 #
 #   release:prepare    push to release/vX.Y.Z -- bumps the version if
 #                      the branch is not at it yet, then opens the draft
@@ -9,10 +9,15 @@
 #   release:validate  runs on every pipeline (no `rules:` at all), and
 #                      validates crate packaging plus the xquad Python
 #                      distribution before anything is published.
+#   release:macos-wheels
+#                      tags, protected refs and merge requests that touch
+#                      the wheel build -- builds and checks the two macOS
+#                      wheels on a Mac runner.
 #   release:crates     tag only -- publishes xqvm and xqasm to
 #                      crates.io in dependency order.
 #   release:pypi       tag only -- publishes the xquad distribution
-#                      to PyPI.
+#                      to PyPI: the Linux wheels and sdist it builds,
+#                      plus release:macos-wheels' two wheels.
 #   release:notes      NON-RC tag only -- renders git-cliff notes and
 #                      creates the GitLab Release page. The one job in
 #                      this chain that does not run on an rc tag: rc
@@ -24,7 +29,9 @@
 #                      `release/vX.Y.Z` MR merges.
 #
 # Chain: release:validate -> release:crates -> release:pypi ->
-# release:notes (the last link only on a non-rc tag).
+# release:notes (the last link only on a non-rc tag), with
+# release:macos-wheels as a second edge into release:crates and
+# release:pypi.
 # release:prepare and release:auto-tag are standalone. release:prepare
 # is covered beside its own definition, at the end of this file.
 # release:auto-tag carries `needs: []`, so it
@@ -125,6 +132,26 @@ variables:
     rules:
         - if: $CI_COMMIT_TAG =~ /^v\d/
 
+# What release:macos-wheels builds from, for its merge request and branch
+# rules. Release tags and protected refs run the job regardless, so a
+# missing entry costs a late signal, not a missing wheel.
+.macos-wheel-paths:
+    paths: &macos-wheel-paths
+        # The maturin build configuration and the cdylib's manifest.
+        - pyproject.toml
+        - xqffi/Cargo.*
+        # MATURIN_VERSION, and the check-macos-wheels target.
+        - Makefile
+        # The macOS link flags the cdylib needs.
+        - .cargo/config.toml
+        - scripts/macos-wheels.sh
+        - scripts/check-dist-set.sh
+        - scripts/python-packages.sh
+        # The Linux half of the same release build, which release:pypi
+        # joins with this job's wheels.
+        - scripts/python-dists.sh
+        - .gitlab/ci/release.yml
+
 # ---------------------------------------------------------------------------
 # Release jobs (tag-triggered chain)
 # ---------------------------------------------------------------------------
@@ -167,9 +194,10 @@ release:validate:
     # predecessor, the old tag-only release:validate, was seen
     # downloading docs/book/build/ from docs:build before running a
     # packaging check -- verified on the v0.3.1 tag pipeline -- which is
-    # pure waste. No job in this file consumes another job's artifacts;
-    # every ordering relationship between them is expressed through
-    # `needs:` alone.
+    # pure waste. One job in this file consumes another's artifacts:
+    # release:pypi takes release:macos-wheels' wheels, and names that one
+    # job in its `dependencies:`. Every other ordering relationship
+    # between them is expressed through `needs:` alone.
     dependencies: []
     # `policy: pull` on both root default cache entries. A job-level
     # `cache:` REPLACES the default rather than merging with it
@@ -275,6 +303,11 @@ release:crates:
         - job: dependency-gate
           optional: true
         - release:validate
+        # Ordering only (`dependencies: []` below takes no artifact). A
+        # crates.io publish cannot be undone, so it waits until every
+        # artifact of the release has been built: without this edge a
+        # failed macOS build leaves the crates published and PyPI empty.
+        - release:macos-wheels
     <<: *on-release-tag
     dependencies: []
     timeout: 30m
@@ -283,19 +316,105 @@ release:crates:
         - cargo publish --locked -p xqvm --token "${CARGO_REGISTRY_TOKEN}"
         - cargo publish --locked -p xqasm --token "${CARGO_REGISTRY_TOKEN}"
 
+# Build the two macOS wheels and check each in a clean venv (QUI-2174):
+# scripts/macos-wheels.sh, through `make check-macos-wheels`. On a tag
+# release:pypi takes them as an artifact and uploads them beside the Linux
+# wheels, so this job's wheels are the ones published, not a rebuild.
+#
+# A shell executor on the `[macos, arm64]` pool, like hardware:metal: the
+# runner ignores `image:`, so the job installs its own uv and, through
+# `rust-toolchain`, its own Rust when the host has none (see hardware.yml's
+# routing note and scripts/ensure-rust-toolchain.sh). Python comes from uv,
+# not the host. Both wheels build on Apple Silicon; the x86_64 one is
+# checked under Rosetta when the runner has it. When it does not, the
+# script warns, and on a tag it fails: the wheel would be published
+# unchecked.
+#
+# Runs on release tags (release:pypi needs it), on protected refs, and on
+# merge requests and branches that touch the wheel build
+# (`.macos-wheel-paths` above). Unlike release:validate it does not run on
+# every pipeline: the Mac pool is small and shared with other projects, and
+# most changes cannot move a macOS wheel.
+#
+# `needs:` names nothing but the dependency gate, so on a tag it builds
+# while release:validate waits on hardware. An offline Mac pool stalls a
+# tag here, the risk hardware:metal already carries. release:crates and
+# release:pypi both need it, so neither registry is touched until the
+# macOS wheels exist.
+release:macos-wheels:
+    stage: release
+    tags: [macos, arm64]
+    needs:
+        - job: dependency-gate
+          optional: true
+    rules:
+        - if: $CI_COMMIT_TAG =~ /^v\d/
+        - if: $CI_COMMIT_REF_PROTECTED == "true"
+        - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+          changes:
+              paths: *macos-wheel-paths
+        - if: $CI_COMMIT_BRANCH
+          changes:
+              paths: *macos-wheel-paths
+              compare_to: refs/heads/main
+    dependencies: []
+    # Keyed per job, as `.hardware` keys hardware:metal (setup.yml): a
+    # Darwin `target/` must never reach a Linux job. `.cargo/bin/` holds
+    # the rustup proxies ensure-rust-toolchain.sh installs on a host with
+    # no Rust; setup.yml's `.hardware` notes say why they share this key.
+    cache:
+        - key:
+              prefix: "macos-wheels"
+              files:
+                  - Cargo.lock
+          paths:
+              - .cargo/registry/
+              - .cargo/git/
+              - .cargo/bin/
+              - target/
+        - key:
+              prefix: "macos-wheels"
+              files:
+                  - uv.lock
+                  - pyproject.toml
+          paths:
+              - .uv-cache/
+    # 45m: two release builds of xqvm + xqasm + pyo3 from a cold `target/`,
+    # a possible rustup install, and two venvs resolving numpy and the rest
+    # from PyPI. The Mac pool has no shared cache, so cold is the ordinary
+    # case. See setup.yml's "Job timeouts" section.
+    timeout: 45m
+    before_script:
+        - !reference [.fragments, uv]
+        - !reference [.fragments, rust-toolchain]
+    script:
+        - make -k check-macos-wheels
+    artifacts:
+        paths:
+            - dist-macos/
+        expire_in: 1 week
+
 # Publish the xquad distribution to PyPI: one maturin build of the root
 # pyproject.toml carrying xqffi, xqcp, xqsa and xquad.
 #
 #   - abi3 wheel for linux-x86_64 (cargo-zigbuild, manylinux2014)
 #   - abi3 wheel for linux-aarch64 (cargo-zigbuild, manylinux2014)
+#   - abi3 wheels for macOS arm64 and x86_64, built by
+#     release:macos-wheels and taken here as its artifact
 #   - sdist (universal source fallback)
 #
-# Both wheels link through zig against glibc 2.17, so their tags do not
-# follow the build image's glibc (QUI-2177). `pip install xquad` still
+# Both Linux wheels link through zig against glibc 2.17, so their tags do
+# not follow the build image's glibc (QUI-2177). `pip install xquad` still
 # needs glibc 2.27, the floor of the numpy wheels it resolves.
 #
-# macOS and Windows wheels are out of scope; those platforms fall back
-# to building from the sdist with a local Rust toolchain.
+# Windows has no wheel: a native Windows install builds from the sdist
+# with a local Rust toolchain.
+#
+# scripts/python-dists.sh publish copies the macOS wheels into dist/, runs
+# the same content and smoke checks over all five files, and refuses to
+# upload unless dist/ holds exactly the sdist and one wheel per expected
+# platform tag. That set check runs here only: release:validate builds
+# the Linux wheels alone.
 release:pypi:
     stage: release
     tags: [docker, amd64]
@@ -304,6 +423,8 @@ release:pypi:
           optional: true
         - release:validate
         - release:crates
+        - job: release:macos-wheels
+          artifacts: true
     <<: *on-release-tag
     # `environment: release` matches the env name registered on the
     # PyPI Trusted Publisher; PyPI rejects the OIDC exchange if the
@@ -327,7 +448,10 @@ release:pypi:
     id_tokens:
         PYPI_ID_TOKEN_XQUAD:
             aud: pypi
-    dependencies: []
+    # The one job in this file that consumes another's artifacts: the
+    # macOS wheels, uploaded as built rather than rebuilt here.
+    dependencies:
+        - release:macos-wheels
     timeout: 45m
     before_script:
         - !reference [.fragments, python-publish]

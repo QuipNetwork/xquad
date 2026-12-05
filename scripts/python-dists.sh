@@ -26,7 +26,12 @@
 #   publish  -- build + verify + publish. The GitLab JWT in
 #               PYPI_ID_TOKEN_XQUAD (release.yml's id_tokens block) is
 #               exchanged for a PyPI API token. Used by release:pypi (tag
-#               only).
+#               only). Before verify it copies the macOS wheels that
+#               release:macos-wheels built (scripts/macos-wheels.sh) from
+#               MACOS_WHEEL_DIR, default dist-macos/, into dist/, and it
+#               uploads only when dist/ holds exactly the release set:
+#               the sdist and one wheel per platform tag in
+#               RELEASE_WHEEL_TAGS below.
 #
 # Run from the repo root.
 
@@ -55,6 +60,21 @@ if [[ "${mode}" == "publish" && -z "${!JWT_VAR:-}" ]]; then
     echo "${JWT_VAR} is required for publish mode (OIDC trusted publishing — set by GitLab id_tokens block in .gitlab/ci/release.yml)" >&2
     exit 1
 fi
+
+MACOS_WHEEL_DIR="${MACOS_WHEEL_DIR:-dist-macos}"
+
+# Every wheel a release publishes, by platform tag, each as
+# `${DIST}-<version>-cp313-abi3-<tag>.whl`. The Linux wheels are built
+# below; the macOS wheels come from scripts/macos-wheels.sh.
+LINUX_WHEEL_TAGS=(
+    "manylinux2014_x86_64.manylinux_2_17_x86_64"
+    "manylinux2014_aarch64.manylinux_2_17_aarch64"
+)
+RELEASE_WHEEL_TAGS=(
+    "${LINUX_WHEEL_TAGS[@]}"
+    "macosx_11_0_arm64"
+    "macosx_10_12_x86_64"
+)
 
 # Exchange the GitLab OIDC JWT for a PyPI API token scoped to the
 # project, then upload via twine using that token.
@@ -113,9 +133,10 @@ publish_pkg() {
 # Three artefacts, all from the root pyproject.toml, all into dist/:
 #   1. abi3 wheel for linux-x86_64 (cross-compiled via cargo-zigbuild)
 #   2. abi3 wheel for linux-aarch64 (cross-compiled via cargo-zigbuild)
-#   3. sdist (universal source fallback for macOS/Windows/other)
+#   3. sdist (universal source fallback for Windows and other platforms)
 # plus, in check mode on a host that is not Linux, a wheel for that host
-# (below), which only the smoke test reads.
+# (below), which only the smoke test reads, and in publish mode the two
+# macOS wheels built elsewhere (after the sdist).
 #
 # Both Linux wheels link through zig against glibc 2.17 and carry the
 # manylinux2014 tag (QUI-2177). A native build takes its glibc floor from
@@ -166,7 +187,31 @@ fi
 # dependency set that no lockfile records.
 maturin sdist --out dist
 
+# 4. The macOS wheels, publish mode only. They are built on a Mac by
+# release:macos-wheels and reach this Linux job as its artifact, so they
+# join dist/ here and go through every check below with the rest.
+if [[ "${mode}" == "publish" ]]; then
+    if ! compgen -G "${MACOS_WHEEL_DIR}/*.whl" >/dev/null; then
+        echo "ERROR: no macOS wheels in ${MACOS_WHEEL_DIR}/; release:pypi takes them from release:macos-wheels' artifact." >&2
+        exit 1
+    fi
+    cp "${MACOS_WHEEL_DIR}"/*.whl dist/
+fi
+
 # --- verify ----------------------------------------------------------------
+
+# Release-set guard, publish mode only (QUI-2174). A release uploads exactly
+# the sdist and one wheel per tag in RELEASE_WHEEL_TAGS. A missing macOS
+# artifact, a wheel built for another deployment target or a stray file in
+# dist/ would otherwise upload a partial or unintended release, and PyPI
+# never lets a version's files be replaced. check mode builds the Linux
+# wheels alone, and check_wheel_tags below covers those.
+if [[ "${mode}" == "publish" ]]; then
+    if ! bash scripts/check-dist-set.sh --sdist dist "${RELEASE_WHEEL_TAGS[@]}"; then
+        echo "       Nothing was uploaded." >&2
+        exit 1
+    fi
+fi
 
 # Platform-tag guard, ported from quip-validator's scripts/python-dists.sh.
 # `twine check` validates metadata only and never reads a platform tag, so
@@ -178,10 +223,7 @@ maturin sdist --out dist
 # other platforms are skipped, not rejected, so adding macOS wheels
 # (QUI-2174) needs no change here.
 check_wheel_tags() {
-    local expected_tags=(
-        "manylinux2014_x86_64.manylinux_2_17_x86_64"
-        "manylinux2014_aarch64.manylinux_2_17_aarch64"
-    )
+    local expected_tags=("${LINUX_WHEEL_TAGS[@]}")
     local whl tag matched
     for whl in dist/*.whl; do
         case "${whl##*/}" in

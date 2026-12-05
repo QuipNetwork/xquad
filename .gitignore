@@ -62,6 +62,7 @@ __pycache__/
 .eggs/
 build/
 dist/
+dist-macos/
 wheels/
 
 .venv/
