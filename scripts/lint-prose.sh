@@ -161,6 +161,10 @@ fail_fetch() {
     exit 2
 }
 
+# Bounded, because -s prints nothing while it waits: a stalled connection
+# fails with the exit 2 below instead of hanging the run without a word.
+CURL_OPTS=(-fsSL --retry 3 --connect-timeout 20 --max-time 300)
+
 # Download the pinned release into CACHE_DIR. The tarball is unpacked in
 # a staging directory beside the cache and moved into place only once
 # its checksum matched, so an interrupted or corrupt download never
@@ -176,9 +180,10 @@ fetch_vale() {
     if ! mkdir -p "${CACHE_DIR}" || ! staging="$(mktemp -d "${CACHE_DIR}/fetch.XXXXXX")"; then
         fail_fetch "could not create a download directory under ${CACHE_DIR}."
     fi
+    FETCH_STAGING="${staging}"
     echo "prose: fetching Vale ${pinned} (${platform}) into ${CACHE_DIR}" >&2
-    if ! curl -fsSL --retry 3 -o "${staging}/${asset}" "${RELEASE_URL}/${asset}" ||
-        ! curl -fsSL --retry 3 -o "${staging}/checksums.txt" "${RELEASE_URL}/vale_${pinned}_checksums.txt"; then
+    if ! curl "${CURL_OPTS[@]}" -o "${staging}/${asset}" "${RELEASE_URL}/${asset}" ||
+        ! curl "${CURL_OPTS[@]}" -o "${staging}/checksums.txt" "${RELEASE_URL}/vale_${pinned}_checksums.txt"; then
         discard_staging "${staging}"
         fail_fetch "could not download ${asset} from ${RELEASE_URL}."
     fi
@@ -207,6 +212,14 @@ discard_staging() {
     rm -f "$1/vale" "$1/checksums.txt" "$1"/vale_*.tar.gz
     rmdir "$1" 2> /dev/null || true
 }
+
+# An interrupt (Ctrl-C, a killed `make`) passes every handled failure in
+# fetch_vale by, so the staging directory is discarded on the way out as
+# well. Discarding twice is harmless.
+FETCH_STAGING=""
+trap '[[ -z "${FETCH_STAGING}" ]] || discard_staging "${FETCH_STAGING}"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 vale_bin=""
 if command -v vale > /dev/null 2>&1; then

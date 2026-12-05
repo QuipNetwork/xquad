@@ -339,6 +339,31 @@ def test_a_checksum_mismatch_is_a_setup_error(page: Path, tmp_path: Path) -> Non
     assert list(cached_vale(tmp_path).parent.iterdir()) == []
 
 
+def test_an_interrupted_download_leaves_no_staging_directory(page: Path, tmp_path: Path) -> None:
+    """A run killed mid-download cleans up after itself.
+
+    The `curl` stub writes part of the tarball and then signals the
+    script, the way a Ctrl-C or a killed `make` reaches it. No handled
+    failure runs, so only the exit trap can remove the staging directory.
+    """
+    bin_dir = tmp_path / "bin"
+    write_executable(
+        bin_dir / "curl",
+        "#!/bin/sh\n"
+        'out=""\n'
+        "while [ $# -gt 0 ]; do\n"
+        '    case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac\n'
+        "done\n"
+        'printf partial > "$out"\n'
+        "kill -TERM $PPID\n",
+    )
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 143
+    assert list(cached_vale(tmp_path).parent.iterdir()) == []
+
+
 def test_an_unknown_platform_is_a_setup_error(page: Path, tmp_path: Path) -> None:
     """A host Vale publishes no tarball for fails before any download."""
     bin_dir = tmp_path / "bin"
