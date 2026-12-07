@@ -71,11 +71,12 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// make it -- a dependent chain, each read's result the next read's index,
 /// over a model just under the VM memory cap -- which no prefetch or
 /// overlap can hide. Calibrated from that benchmark on the reference
-/// machine (the validator's `execute_model_getline_chain`, bot `0cc95c2`):
-/// the link's measured cost less its program load (one instruction at the
-/// embedder's per-byte price), 99.2 ns, with 25% headroom at the per-step
-/// price (29.50 ns), `ceil(1.25 * 99,175 / 29,504) = 5` steps with the base
-/// step (W3-008), raised to 6 by the cache margin below. A grid scan's cells
+/// machine (the validator's `execute_model_getline_chain`,
+/// `quip-validator@0cc95c2`): the link's measured cost less its program
+/// load (one instruction at the embedder's per-byte price), 99.2 ns, with
+/// 25% headroom at the per-step price (29.50 ns),
+/// `ceil(1.25 * 99,175 / 29,504) = 5` steps with the base step (W3-008),
+/// raised to 6 by the cache margin below. A grid scan's cells
 /// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses.
 ///
 /// The cache margin, for validators whose L3 or memory is slower than the
@@ -86,19 +87,19 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// past even the reference machine's 512 KiB L2, so its four to six
 /// dependent cache lines a lookup already come from L3 or memory there, and
 /// a validator whose L3 or memory is slower pays more for each; at the rule
-/// alone `GETLINE` would keep only 48 ns of headroom (claude and mythos, on
-/// the final charges).
+/// alone `GETLINE` would keep only 48 ns of headroom.
 ///
 /// Literals, so `tests/metering_spec.rs` reads them against the spec table.
 pub const MODEL_LOOKUP_STEPS: u64 = 5;
 
 /// Extra cost of one model quadratic-coefficient read: `GETQUAD`, a lookup
 /// keyed by a pair. Calibrated as `MODEL_LOOKUP_STEPS` (the validator's
-/// `execute_model_getquad_chain`, bot `0cc95c2`: 115.5 ns a lookup after its
-/// `PUSH` and program load): `ceil(1.25 * 115,530 / 29,504) = 5` steps with
-/// the base step by the rule, 6 in all for two reasons: the cache margin's
+/// `execute_model_getquad_chain`, `quip-validator@0cc95c2`: 115.5 ns a
+/// lookup after its `PUSH` and program load):
+/// `ceil(1.25 * 115,530 / 29,504) = 5` steps with the base step by the
+/// rule, 6 in all for two reasons: the cache margin's
 /// step above the rule for a model descent (see `MODEL_LOOKUP_STEPS`), and
-/// mythos finding 2 -- the rule's 4.895 sits 2% inside 5, and the bench
+/// a thin margin -- the rule's 4.895 sits 2% inside 5, and the bench
 /// under-represents the lookup: its `PUSH` is credited at a bare step, its
 /// keys resolve on their first component, and its model holds 16,379 pairs
 /// of the 21,845 the cap allows.
@@ -107,8 +108,9 @@ pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 5;
 /// Extra cost of one indexed read of a vec: `VECGET` on a `vec<int>`, and
 /// `GETLINE` on a sample's assignment. Calibrated as `MODEL_LOOKUP_STEPS`
 /// (the validator's `execute_vecget_chain` and `execute_sample_getline_chain`,
-/// bot `0cc95c2`: 21.5 and 21.8 ns a read): `ceil(1.25 * 21,849 / 29,504) =
-/// 1` step with the base step, raised to 2 by the one-step minimum.
+/// `quip-validator@0cc95c2`: 21.5 and 21.8 ns a read):
+/// `ceil(1.25 * 21,849 / 29,504) = 1` step with the base step, raised to 2
+/// by the one-step minimum.
 pub const VEC_LOOKUP_STEPS: u64 = 1;
 
 /// Extra cost of one indexed write into a vec: `VECSET` on a `vec<int>`, and
@@ -116,8 +118,9 @@ pub const VEC_LOOKUP_STEPS: u64 = 1;
 /// writes at independent scattered indices over a structure just under the
 /// VM memory cap (the validator's `execute_vecset_scattered`,
 /// `execute_sample_setline_scattered` and `execute_sample_addline_scattered`,
-/// bot `0cc95c2`: 37.8, 44.8 and 51.3 ns a write after the link's two
-/// `PUSH`es and program load), priced at the dearest, `ADDLINE`'s:
+/// `quip-validator@0cc95c2`: 37.8, 44.8 and 51.3 ns a write after the
+/// link's two `PUSH`es and program load), priced at the dearest,
+/// `ADDLINE`'s:
 /// `ceil(1.25 * 51,325 / 29,504) = 3` steps with the base step.
 pub const VEC_WRITE_STEPS: u64 = 2;
 
@@ -125,8 +128,8 @@ pub const VEC_WRITE_STEPS: u64 = 2;
 /// the term's variables (W3-008). Calibrated from `ENERGY` over a model of
 /// only quadratic terms whose reads scatter across a sample at the VM memory
 /// cap (the validator's `execute_energy_scattered` and
-/// `execute_energy_sparse`, bot `0cc95c2`: 14.5 and 14.1 ns a term):
-/// `ceil(1.25 * 14,524 / 29,504) = 1` step, as a linear term
+/// `execute_energy_sparse`, `quip-validator@0cc95c2`: 14.5 and 14.1 ns a
+/// term): `ceil(1.25 * 14,524 / 29,504) = 1` step, as a linear term
 /// (`MODEL_TERM_STEPS`).
 pub const MODEL_QUAD_TERM_STEPS: u64 = 1;
 

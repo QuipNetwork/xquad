@@ -18,8 +18,8 @@
 //! W3-008 (QUI-2543): a single lookup into a register structure is charged
 //! what a dependent chain of them costs on the reference machine, with 25%
 //! headroom and at least one step above the base (`spec/xqvm/METERING.md`,
-//! bot `0cc95c2`): `GETLINE` on a model 6 steps, `GETQUAD` 6, and `VECGET` or
-//! `GETLINE` on a sample 2.
+//! `quip-validator@0cc95c2`): `GETLINE` on a model 6 steps, `GETQUAD` 6,
+//! and `VECGET` or `GETLINE` on a sample 2.
 
 #![expect(
     unused_results,

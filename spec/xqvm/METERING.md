@@ -112,10 +112,10 @@ the next read's index, so every read waits for the last and nothing
 overlaps or prefetches it; a write at scattered independent indices; an
 `ENERGY` quadratic term over a model whose terms' reads scatter across the
 sample. The validator measures one benchmark per shape on its reference
-machine (bot `0cc95c2`), takes out the link's other opcodes and its program
-load (each of the link's instructions at the per-byte price), and charges
-`ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at the runtime's
-per-step price of 29.50 ns. On top of the rule, a cache margin for
+machine (`quip-validator@0cc95c2`), takes out the link's other opcodes and
+its program load (each of the link's instructions at the per-byte price),
+and charges `ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at
+the runtime's per-step price of 29.50 ns. On top of the rule, a cache margin for
 validators whose L3 or memory is slower than the reference machine's:
 - a one-line read of a vec or a sample's assignment charges at least 2
   steps in all, which lifts `VEC_LOOKUP_STEPS` from 0 to 1;
@@ -124,24 +124,29 @@ validators whose L3 or memory is slower than the reference machine's:
   0.7 MiB, past even the reference machine's 512 KiB L2, so its four to six
   dependent cache lines a lookup already come from L3 or memory there, and
   a validator whose L3 or memory is slower pays more for each; at the rule
-  alone `GETLINE` would keep only 48 ns of headroom (claude and mythos, on
-  the final charges).
+  alone `GETLINE` would keep only 48 ns of headroom.
 
-`GETQUAD`'s 6 has a second reason (mythos finding 2): the rule's 4.895 steps
-sit 2% inside 5, and its benchmark under-represents it -- its `PUSH` is
-credited at a bare step, its keys resolve on their first component, and its
-model holds 16,379 pairs of the 21,845 the cap allows.
+`GETQUAD`'s 6 has a second reason: the rule's 4.895 steps sit 2% inside
+5, and its benchmark under-represents it -- its `PUSH` is credited at a
+bare step, its keys resolve on their first component, and its model holds
+16,379 pairs of the 21,845 the cap allows.
 
-| Operation | Measured | Total steps | Constant |
-|-----------|---------:|------------:|----------|
-| `GETLINE` on a model | 99.2 ns | 5, so 6 | `MODEL_LOOKUP_STEPS = 5` |
-| `GETQUAD` | 115.5 ns | 5, so 6 | `MODEL_QUAD_LOOKUP_STEPS = 5` |
-| `VECGET` | 21.5 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
-| `GETLINE` on a sample | 21.8 ns | 1, so 2 | `VEC_LOOKUP_STEPS = 1` |
-| `VECSET` | 37.8 ns | 2 | |
-| `SETLINE` on a sample | 44.8 ns | 2 | |
-| `ADDLINE` on a sample | 51.3 ns | 3 | `VEC_WRITE_STEPS = 2` (the dearest write) |
-| `ENERGY` quadratic term | 14.1 to 14.5 ns | 1 | `MODEL_QUAD_TERM_STEPS = 1` |
+The table gives each operation's measured cost, the total the rule gives
+it, and the total it is charged, `BASE_STEPS` included. The two differ
+where the cache margin adds a step, and for `VECSET` and a sample
+`SETLINE`, which share `VEC_WRITE_STEPS` with the dearest write,
+`ADDLINE` on a sample.
+
+| Operation | Measured | Rule | Charged | Constant |
+|-----------|---------:|-----:|--------:|----------|
+| `GETLINE` on a model | 99.2 ns | 5 | 6 | `MODEL_LOOKUP_STEPS = 5` |
+| `GETQUAD` | 115.5 ns | 5 | 6 | `MODEL_QUAD_LOOKUP_STEPS = 5` |
+| `VECGET` | 21.5 ns | 1 | 2 | `VEC_LOOKUP_STEPS = 1` |
+| `GETLINE` on a sample | 21.8 ns | 1 | 2 | `VEC_LOOKUP_STEPS = 1` |
+| `VECSET` | 37.8 ns | 2 | 3 | `VEC_WRITE_STEPS = 2` |
+| `SETLINE` on a sample | 44.8 ns | 2 | 3 | `VEC_WRITE_STEPS = 2` |
+| `ADDLINE` on a sample | 51.3 ns | 3 | 3 | `VEC_WRITE_STEPS = 2` (the dearest write) |
+| `ENERGY` quadratic term | 14.1 to 14.5 ns | 1 | 1 | `MODEL_QUAD_TERM_STEPS = 1` |
 
 The grid scans keep `GRID_CELL_STEPS = 3` a cell, measured on the same
 machine at 61.5 and 66.6 ns a cell (strides of 11 and 144 keys), 3 steps by
