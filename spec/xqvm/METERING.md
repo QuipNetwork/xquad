@@ -24,22 +24,25 @@ units:
   calibrated against the runtime's per-step price, 29.50 ns on the
   validator's reference machine.
 
-The runtime's 29.50 ns is about nine times the 3.137 ns `NOP`, so the
-older constants overcharge in the newer unit: they are conservative, not
-underpriced. They are not recalibrated here. [How the constants were
+The runtime's 29.50 ns is about nine times the 3.137 ns `NOP`, so in the
+newer unit the older constants are expected to overcharge. Only
+`GRID_CELL_STEPS` was re-measured on the reference machine, and it holds at
+3; the others are not recalibrated here. [How the constants were
 measured](#how-the-constants-were-measured) gives both derivations. The
 unit counts in this document are what is normative; neither nanosecond
 figure is.
 
 Every instruction charges [`BASE_STEPS`](#the-constants) before dispatch.
 Opcodes whose work scales with program-controlled data -- the length of a
-vector, the size of a model, the number of indices in a constraint -- charge
-additional units *before* doing that work, following the same discipline as
-the byte budget described in `spec/xqvm/SPEC.md` (Runtime Limits): a program
-that cannot pay for the work does none of it. Where each charge falls among
-an instruction's other faults -- the base charge first, the additional
-charge after the operand pops and the allocation charge -- is
-[SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule.
+vector, the size of a model, the number of indices in a constraint -- or
+whose single access costs more than a dispatch -- a model lookup, an indexed
+vec or sample access -- charge additional units *before* doing that work,
+following the same discipline as the byte budget described in
+`spec/xqvm/SPEC.md` (Runtime Limits): a program that cannot pay for the work
+does none of it. Where each charge falls among an instruction's other
+faults -- the base charge first, the additional charge after the operand
+pops and the allocation charge -- is [SPEC.md](SPEC.md#allocation-budget)'s
+error-precedence rule.
 
 ## The Step Counter
 
@@ -124,21 +127,22 @@ below what a program that populates its grid actually costs.
 `MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS`, `VEC_LOOKUP_STEPS`,
 `VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` are calibrated differently,
 against the embedder's per-step price rather than `NOP` (W3-008). Each
-opcode is priced as the worst a program can make it, over a structure just
-under the VM memory cap: a read as a dependent chain, each read's result
-the next read's index, so every read waits for the last and nothing
-overlaps or prefetches it; a write at scattered independent indices; an
-`ENERGY` quadratic term over a model whose terms' reads scatter across the
-sample. The validator measures one benchmark per shape on its reference
-machine (`quip-validator@0cc95c2`), takes out the link's other opcodes and
-its program load (each of the link's instructions at the per-byte price),
-and charges `ceil(1.25 * measured / 29,504)` steps in all, 25% headroom at
-the runtime's per-step price of 29.50 ns. On top of the rule, a cache margin for
-validators whose L3 or memory is slower than the reference machine's:
+opcode is priced as the worst a program can make it over a structure just
+under the validator's 1 MiB calibration budget, not the VM's 1 GiB default
+memory limit: a read as a dependent chain, each read's result the next
+read's index, so every read waits for the last and nothing overlaps or
+prefetches it; a write at scattered independent indices; an `ENERGY`
+quadratic term over a model whose terms' reads scatter across the sample.
+The validator measures one benchmark per shape on its reference machine
+(`quip-validator@0cc95c2`), takes out the link's other opcodes and its
+program load (each of the link's instructions at the per-byte price), and
+charges `ceil(1.25 * measured_ns / 29.504)` steps in all, 25% headroom at
+the runtime's per-step price of 29.50 ns. On top of the rule, a cache margin
+for validators whose L3 or memory is slower than the reference machine's:
 - a one-line read of a vec or a sample's assignment charges at least 2
   steps in all, which lifts `VEC_LOOKUP_STEPS` from 0 to 1;
 - a descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model)
-  charges one step above the rule. A model's tree at the cap is about
+  charges one step above the rule. A model's tree at that budget is about
   0.7 MiB, past even the reference machine's 512 KiB L2, so its four to six
   dependent cache lines a lookup already come from L3 or memory there, and
   a validator whose L3 or memory is slower pays more for each; at the rule
@@ -147,7 +151,7 @@ validators whose L3 or memory is slower than the reference machine's:
 `GETQUAD`'s 6 has a second reason: the rule's 4.895 steps sit 2% inside
 5, and its benchmark under-represents it -- its `PUSH` is credited at a
 bare step, its keys resolve on their first component, and its model holds
-16,379 pairs of the 21,845 the cap allows.
+16,379 pairs of the 21,845 the budget allows.
 
 The table gives each operation's measured cost, the total the rule gives
 it, and the total it is charged, `BASE_STEPS` included. The two differ
@@ -232,17 +236,17 @@ work it prices, and ordered against the instruction's faults by
 sample charge their lookup or write after their operand pops and before
 their type, index and domain checks: the general place of a formula step
 charge in [SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule,
-since a fixed charge is sized from no operand and has nothing to validate
+since the charge is sized from no operand value and has nothing to validate
 first. A step budget that cannot pay it raises `StepLimitExceeded`, even
-where the index is out of range or the value written to a sample is
-outside its domain. The charge is keyed on the register's kind, which the
-instruction reads without faulting on it: `GETLINE` charges on a model or
-a sample, `GETQUAD` on a model, `VECGET` and `VECSET` on a `vec<int>`, and
+where the index is out of range or the value written to a sample is outside
+its domain. Which charge applies depends on the register's kind, which the
+instruction reads without validating it: `GETLINE` charges on a model or a
+sample, `GETQUAD` on a model, `VECGET` and `VECSET` on a `vec<int>`, and
 `SETLINE` and `ADDLINE` on a sample, each at its row above. A register of
 any other kind is charged nothing beyond `BASE_STEPS`, and the instruction
-raises the type fault it raised before these charges existed. `SETLINE`
-and `ADDLINE` on a model keep their coefficient-write charge, paid after
-the allocation charge for the entry.
+raises the type fault it raised before these charges existed. `SETLINE` and
+`ADDLINE` on a model keep their coefficient-write charge, paid after the
+allocation charge for the entry.
 
 The four grid scans charge *after* validating their operand and *before*
 walking the grid, because the row or column they validate is what sizes the
