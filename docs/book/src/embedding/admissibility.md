@@ -145,9 +145,9 @@ does.
 | [Vector operations](../xqvm/instructions/vector-ops.md) | 5 | `VECPUSH`: 16 bytes per element. `SLACK`: 16 bytes per element appended, two per entry. `VECGET`, `VECSET`, `VECLEN`: free | `SLACK` appends to two vecs and is charged for both, so an entry costs 32 bytes; the three access forms neither grow nor allocate |
 | [Index math](../xqvm/instructions/index-math.md) | 2 | Free | Pure index arithmetic on the stack |
 | [Coefficient access](../xqvm/instructions/coefficient-access.md) | 6 | `SETLINE`, `ADDLINE`: 32 bytes per linear coefficient. `SETQUAD`, `ADDQUAD`: 48 bytes per quadratic | Reads are free, and so are writes into a sample, whose buffer was charged when it was allocated. Both rates are literals rather than derived from the host's pointer width, so a wasm32 runtime charges what a native build and the book state |
-| [Grid operations](../xqvm/instructions/grid.md) | 5 | Free | A grid reinterprets variables the program already declared and paid for: `RESIZE` rejects extents whose product exceeds the model's size, which bounds memory. The step budget bounds the work: `ROWSUM`, `COLSUM`, `ROWFIND` and `COLFIND` charge `GRID_CELL_STEPS` per cell of the axis they scan, after validating the operand and before walking it, whether or not the scan short-circuits |
+| [Grid operations](../xqvm/instructions/grid.md) | 5 | Free | A grid reinterprets variables the program already declared and paid for: `RESIZE` rejects extents whose product exceeds the model's size, which bounds memory. The step budget bounds the work: `ROWSUM`, `COLSUM`, `ROWFIND` and `COLFIND` charge `GRID_CELL_STEPS` per cell of the axis they scan, and on a model at least `MODEL_LOOKUP_STEPS`, after validating the operand and before walking it, whether or not the scan short-circuits |
 | [High-level constraints](../xqvm/instructions/constraints.md) | 8 | `EXCLUDE`: one quadratic term. `IMPLIES`: one linear and one quadratic. `REDUCE`: one variable, three quadratic terms and one linear. `ONEHOTR`, `ONEHOTC`, `EQUALITY`, `ATLEAST`, `ATLEASTW`: worst-case expansion, one linear term per variable and one quadratic term per pair | Only the last five expand; see below |
-| [Energy](../xqvm/instructions/energy.md) | 1 | Free | Allocates nothing, and charges the step budget for the sample it copies and every model term it accumulates |
+| [Energy](../xqvm/instructions/energy.md) | 1 | Free | Allocates nothing: it reads the sample in place. It charges the step budget a conservative step per sample element and a step for every model term it accumulates |
 
 Ninety-three opcodes across the fourteen categories, all of them
 integer-only by construction: the ISA has no floating-point type, no
@@ -190,10 +190,13 @@ specification in the model-building surface. Step
 metering then made a step a unit of cost rather than a unit of dispatch:
 every instruction charges a base cost before dispatch, the opcodes whose
 work scales with caller-controlled data charge for that work before doing
-it, and the forward scan of an empty-loop skip charges for each
-instruction it consumes. The four grid scans charge `GRID_CELL_STEPS` per
-cell of the axis they walk, which was the last place a memory bound stood in
-for a work bound: `RESIZE` bounds the extent by an allocation the program
+it, the forward scan of an empty-loop skip charges for each instruction it
+consumes, and a single lookup or indexed write that costs more than a
+dispatch -- `GETLINE`, `GETQUAD`, `VECGET`, `VECSET`, and `SETLINE` and
+`ADDLINE` on a sample -- charges for that access. The four grid scans
+charge `GRID_CELL_STEPS` per cell of the axis they walk (a scan of a model
+at least `MODEL_LOOKUP_STEPS`), which was the last place a memory bound
+stood in for a work bound: `RESIZE` bounds the extent by an allocation the program
 paid for, and that bounds what the grid *holds*, not what a scan over it
 costs. An embedder pricing `WeightPerStep * steps` is pricing work rather
 than dispatches.

@@ -174,7 +174,8 @@ Only `SETLINE`, `ADDLINE`, `SETQUAD` and `ADDQUAD` skip the
 charge on a register that is not a model, so an int or vec register in
 their place is a `TypeMismatch` at any budget, as is a sample under
 `SETQUAD` or `ADDQUAD`. `SETLINE` and `ADDLINE` accept a sample and
-write its assignment, uncharged. `EXCLUDE`,
+write its assignment with no allocation charge; the write's step charge
+is pinned in the next table. `EXCLUDE`,
 `IMPLIES` and `REDUCE` charge whatever the register holds, so on one of
 those an exhausted budget raises `MemoryLimitExceeded` ahead of the
 `TypeMismatch`, as `VECPUSH` does. For all seven, the observable ordering
@@ -202,6 +203,8 @@ really exhausted:
 | A constraint's step charge before its grown-size check | `metering/growth_step_charge_beats_the_size_check` |
 | `ITER`'s charges before its loop-nesting cap | `metering/iter_charge_beats_the_loop_depth_cap`, control `metering/iter_loop_depth_cap_after_the_charge` |
 | `SLACK` reads `indices` before `coeffs` | `vector-ops/slack_reads_indices_before_coeffs` |
+| A lookup's or indexed write's step charge before its index or domain check (QUI-2543) | `metering/getline_step_charge_before_index_check`, control `metering/getline_index_check_after_the_charge`; `metering/vecset_step_charge_before_index_check`, control `metering/vecset_index_check_after_the_charge`; `metering/setline_sample_step_charge_before_domain_check`, control `metering/setline_sample_domain_check_after_the_charge` |
+| A lookup's or indexed write's step charge only on the register kinds its row names; any other kind pays `BASE_STEPS` alone before its type fault (QUI-2543) | `metering/getquad_sample_charged_nothing` |
 
 ## Authoring a new vector
 

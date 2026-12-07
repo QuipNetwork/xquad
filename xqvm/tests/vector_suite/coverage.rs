@@ -73,14 +73,14 @@ const PRESENT_FLOOR: usize = 70;
 /// Opcodes executed to completion by at least one vector. Lower than
 /// [`PRESENT_FLOOR`] because several opcodes appear only in vectors that
 /// assert the fault they raise.
-const REACHED_FLOOR: usize = 60;
+const REACHED_FLOOR: usize = 61;
 
 /// Vectors in the suite.
 ///
 /// The opcode floors only trip when a deleted vector was the last to cover
 /// an opcode, so removing one of several `ADD` vectors passes them. This
 /// one trips on any removal.
-const VECTOR_FLOOR: usize = 227;
+const VECTOR_FLOOR: usize = 237;
 
 /// Build the full `(code, mnemonic)` opcode list from the `opcodes!`
 /// x-macro, so the denominator cannot drift from the opcode table.

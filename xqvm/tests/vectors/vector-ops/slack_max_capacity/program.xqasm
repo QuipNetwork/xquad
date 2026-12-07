@@ -8,7 +8,8 @@
 ; 1, 2, ..., 2^62.
 ;
 ; Steps (spec/xqvm/METERING.md): twelve instructions at BASE_STEPS, plus
-; SLACK's 63 entries * 2 * ELEMENT_COPY_STEPS = 126.
+; SLACK's 63 entries * 2 * ELEMENT_COPY_STEPS = 126, plus VEC_LOOKUP_STEPS
+; for each of the two VECGETs.
 
 VECI r0          ; indices
 VECI r1          ; coeffs
