@@ -1197,6 +1197,29 @@ impl Vm {
         }
     }
 
+    /// Charge a row or column scan over `cells` cells of `reg`, which
+    /// [`Vm::grid_shape`] has already validated as a model or a sample.
+    ///
+    /// One `GRID_CELL_STEPS` per cell, and on a model at least
+    /// `MODEL_LOOKUP_STEPS`. `GRID_CELL_STEPS` is priced for a scan whose
+    /// lookups overlap; a one-cell scan has nothing to overlap with, and its
+    /// result can index the next scan, so without the floor a program could
+    /// resize a model to one column and read it through `ROWSUM` for less than
+    /// `GETLINE` charges for the same descent.
+    fn charge_grid_scan_steps(
+        &mut self,
+        pos: usize,
+        reg: Register,
+        cells: usize,
+    ) -> Result<(), Error> {
+        let per_cell = widen(cells).saturating_mul(GRID_CELL_STEPS);
+        let steps = match self.reg(reg) {
+            RegVal::Model(_) => per_cell.max(metering::MODEL_LOOKUP_STEPS),
+            _ => per_cell,
+        };
+        self.charge_steps(pos, steps)
+    }
+
     /// Charge the worst-case cost of an equality expansion over `n` terms.
     /// See [`equality_expansion_bytes`].
     fn charge_equality_expansion(&mut self, pos: usize, n: usize) -> Result<(), Error> {
@@ -2563,7 +2586,7 @@ impl Vm {
         // program-controlled, so charge for the whole row before walking it
         // (QUI-1056). Charged after the index check so an out-of-range row
         // faults for the same reason it did before metering existed.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         // The position along the row is the column. It is below `cols`,
         // which RESIZE took from an i64, so try_from never fails.
@@ -2581,7 +2604,7 @@ impl Vm {
         let line = self.grid_shape(reg)?.column(pos, col)?;
         // O(rows) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         // The position down the column is the row, below `rows`; see ROWFIND.
         let result = line
@@ -2597,7 +2620,7 @@ impl Vm {
         let line = self.grid_shape(reg)?.row(pos, row)?;
         // O(cols) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         let sum = sum_line(&grid, line, pos)?;
         self.push_stack(sum, pos)?;
@@ -2609,7 +2632,7 @@ impl Vm {
         let line = self.grid_shape(reg)?.column(pos, col)?;
         // O(rows) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         let sum = sum_line(&grid, line, pos)?;
         self.push_stack(sum, pos)?;

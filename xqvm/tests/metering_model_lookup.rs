@@ -120,6 +120,113 @@ fn m1_vecget_costs_a_vec_lookup() {
     assert_eq!(charged, 2);
 }
 
+/// One grid scan probed by [`a_grid_scan_of_a_model_pays_at_least_a_model_lookup`].
+struct ScanCase {
+    name: &'static str,
+    /// A model register when true, a sample when false.
+    model: bool,
+    rows: i64,
+    cols: i64,
+    probe: I,
+    operands: &'static [i64],
+    expected: u64,
+}
+
+/// QUI-2543: a grid scan of a model pays at least `MODEL_LOOKUP_STEPS`, so a
+/// one-cell scan costs what `GETLINE` costs for the same descent. Longer
+/// scans, and every scan of a sample, keep `GRID_CELL_STEPS` per cell.
+#[test]
+fn a_grid_scan_of_a_model_pays_at_least_a_model_lookup() {
+    use xqvm::metering::GRID_CELL_STEPS;
+    let one_cell_model = BASE_STEPS + MODEL_LOOKUP_STEPS;
+    let model_scan = |name, rows, cols, probe, operands, expected| ScanCase {
+        name,
+        model: true,
+        rows,
+        cols,
+        probe,
+        operands,
+        expected,
+    };
+    let cases = [
+        model_scan(
+            "ROWSUM, one cell",
+            4,
+            1,
+            I::RowSum { reg: R(0) },
+            &[2],
+            one_cell_model,
+        ),
+        model_scan(
+            "COLSUM, one cell",
+            1,
+            4,
+            I::ColSum { reg: R(0) },
+            &[2],
+            one_cell_model,
+        ),
+        model_scan(
+            "ROWFIND, one cell",
+            4,
+            1,
+            I::RowFind { reg: R(0) },
+            &[2, 0],
+            one_cell_model,
+        ),
+        model_scan(
+            "COLFIND, one cell",
+            1,
+            4,
+            I::ColFind { reg: R(0) },
+            &[2, 0],
+            one_cell_model,
+        ),
+        model_scan(
+            "ROWSUM, two cells",
+            2,
+            2,
+            I::RowSum { reg: R(0) },
+            &[1],
+            BASE_STEPS + 2 * GRID_CELL_STEPS,
+        ),
+        ScanCase {
+            name: "ROWSUM of a sample, one cell",
+            model: false,
+            rows: 4,
+            cols: 1,
+            probe: I::RowSum { reg: R(0) },
+            operands: &[2],
+            expected: BASE_STEPS + GRID_CELL_STEPS,
+        },
+    ];
+    for case in cases {
+        // A 4-variable register gridded `rows x cols`, then the operands.
+        let mut setup = Vec::new();
+        push(&mut setup, 4);
+        if case.model {
+            op(&mut setup, I::Bqmx { reg: R(0) });
+        } else {
+            op(&mut setup, I::Bsmx { reg: R(0) });
+        }
+        push(&mut setup, case.rows);
+        push(&mut setup, case.cols);
+        op(&mut setup, I::Resize { reg: R(0) });
+        for &v in case.operands {
+            push(&mut setup, v);
+        }
+        // Every scan leaves one value where it popped its operands: a NOP
+        // stands in for one operand, a POP for two.
+        let filler = if case.operands.len() == 1 {
+            I::Nop {}
+        } else {
+            I::Pop {}
+        };
+        let charged = probe_steps(&setup, case.probe, &[filler]);
+        assert_eq!(charged, case.expected, "{}", case.name);
+    }
+    assert_eq!(one_cell_model, 6);
+}
+
 /// W3-008: an indexed write into a vec, or into a sample's assignment, costs
 /// 3 steps.
 #[test]

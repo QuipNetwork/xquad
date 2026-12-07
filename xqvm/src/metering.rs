@@ -68,7 +68,8 @@ pub const MODEL_TERM_STEPS: u64 = 1;
 /// allocation bound and not a work-per-step bound. Calibrated against the
 /// model surface -- a sparse-map lookup -- rather than the sample surface's
 /// vec index, so the constant is not cheaper than the dearer of the two
-/// surfaces it prices.
+/// surfaces it prices. A scan of a model pays at least
+/// [`MODEL_LOOKUP_STEPS`], the price of a lone descent.
 pub const GRID_CELL_STEPS: u64 = 3;
 
 /// Extra cost of one model linear-coefficient read: `GETLINE` on a model, a
@@ -82,7 +83,9 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// headroom at the per-step price (29.50 ns),
 /// `ceil(1.25 * 99,175 ps / 29,504 ps) = 5` steps with the base step (W3-008),
 /// raised to 6 by the cache margin below. A grid scan's cells
-/// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses.
+/// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses; a
+/// one-cell scan has nothing to overlap with, so a scan of a model is charged
+/// at least this constant.
 ///
 /// The cache margin, for validators whose L3 or memory is slower than the
 /// reference machine's: a one-line read of a vec or a sample's assignment

@@ -173,7 +173,11 @@ where the cache margin adds a step, and for `VECSET` and a sample
 The grid scans keep `GRID_CELL_STEPS = 3` a cell, measured on the same
 machine at 61.5 and 66.6 ns a cell (strides of 11 and 144 keys), 3 steps by
 the same rule: a scan's lookups are independent, so the CPU overlaps their
-misses.
+misses. A one-cell scan has nothing to overlap with: a model resized to one
+column makes every `ROWSUM` a single descent whose result can index the
+next, the dependent chain `GETLINE` is priced for. A scan of a model is
+therefore charged at least `MODEL_LOOKUP_STEPS`, which only a one-cell scan
+reaches, since two cells already cost 6.
 
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
@@ -216,10 +220,10 @@ work it prices, and ordered against the instruction's faults by
 | `VECSET` | One `VEC_WRITE_STEPS` on a `vec<int>` register | `VEC_WRITE_STEPS` |
 | `SETQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `ADDQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
-| `ROWSUM` | One `GRID_CELL_STEPS` per cell of the row it scans | `cols * GRID_CELL_STEPS` |
-| `COLSUM` | One `GRID_CELL_STEPS` per cell of the column it scans | `rows * GRID_CELL_STEPS` |
-| `ROWFIND` | One `GRID_CELL_STEPS` per cell of the row it scans | `cols * GRID_CELL_STEPS` |
-| `COLFIND` | One `GRID_CELL_STEPS` per cell of the column it scans | `rows * GRID_CELL_STEPS` |
+| `ROWSUM` | One `GRID_CELL_STEPS` per cell of the row it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(cols * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `cols * GRID_CELL_STEPS` on a sample |
+| `COLSUM` | One `GRID_CELL_STEPS` per cell of the column it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(rows * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `rows * GRID_CELL_STEPS` on a sample |
+| `ROWFIND` | One `GRID_CELL_STEPS` per cell of the row it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(cols * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `cols * GRID_CELL_STEPS` on a sample |
+| `COLFIND` | One `GRID_CELL_STEPS` per cell of the column it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(rows * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `rows * GRID_CELL_STEPS` on a sample |
 | `ONEHOTR` | Worst-case cost of the equality expansion over the row's indices; `cols` is read from a model register and is 0 otherwise ([SPEC.md](SPEC.md#allocation-budget)) | [`equality_expansion_steps`](#equality_expansion_steps)`(cols)` |
 | `ONEHOTC` | Worst-case cost of the equality expansion over the column's indices; `rows` is read from a model register and is 0 otherwise ([SPEC.md](SPEC.md#allocation-budget)) | [`equality_expansion_steps`](#equality_expansion_steps)`(rows)` |
 | `EQUALITY` | Worst-case cost of the equality expansion | [`equality_expansion_steps`](#equality_expansion_steps)`(len(indices))` |

@@ -1,0 +1,38 @@
+; grid_scan_one_cell_model_pays_a_lookup (QUI-2543): a grid scan of a model
+; is charged at least MODEL_LOOKUP_STEPS, so a model resized to one column
+; cannot be read through ROWSUM for less than GETLINE charges.
+;
+; spec/xqvm/METERING.md charges a scan of a model GRID_CELL_STEPS (3) per
+; cell, and at least MODEL_LOOKUP_STEPS (5). A 4x1 grid makes every row one
+; cell, so ROWSUM pays the floor, 5; a column of the same grid is 4 cells,
+; 12 steps, above it.
+;
+; Steps: 2 for the model, 3 + 13 for the SETLINE, 3 for RESIZE, 1 + 1 + 5
+; for the ROWSUM, 1 for STOW, 1 + 1 + 12 for the COLSUM, 1 for STOW, 4 for
+; the two outputs and 1 for HALT: 49. A VM that charged the one-cell row
+; GRID_CELL_STEPS alone would report 47.
+
+PUSH 4
+BQMX r0
+
+PUSH 2
+PUSH 9
+SETLINE r0       ; linear[2] = 9
+
+PUSH 4
+PUSH 1
+RESIZE r0        ; 4 rows of 1 cell
+
+PUSH 2
+ROWSUM r0        ; row 2 is cell 2 alone: 9
+STOW r1
+
+PUSH 0
+COLSUM r0        ; column 0 is cells 0..4: 9
+STOW r2
+
+PUSH 0
+OUTPUT r1
+PUSH 1
+OUTPUT r2
+HALT
