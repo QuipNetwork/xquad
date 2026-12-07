@@ -1,0 +1,27 @@
+; equality_steps_refuse_alone: the program of
+; equality_bytes_refuse_before_steps under the default allocation budget,
+; so only the step budget is tight.
+;
+; Fourteen instructions before EQUALITY, then its BASE_STEPS, spend the
+; whole budget of 15; the expansion costs equality_expansion_steps(2) =
+; (2 + 1) * 13 = 39 and is refused. This is the control for
+; equality_bytes_refuse_before_steps: it shows that the step budget there
+; is exhausted too, so the MemoryLimitExceeded that vector expects is the
+; order deciding, not a step budget that would have admitted the charge.
+
+PUSH 2
+BQMX r0
+VECI r1
+PUSH 0
+VECPUSH r1
+PUSH 1
+VECPUSH r1       ; indices = [0, 1]
+VECI r2
+PUSH 1
+VECPUSH r2
+PUSH 1
+VECPUSH r2       ; coeffs = [1, 1]
+PUSH 1           ; target
+PUSH 1           ; penalty; 14 steps
+EQUALITY r0 r1 r2
+HALT

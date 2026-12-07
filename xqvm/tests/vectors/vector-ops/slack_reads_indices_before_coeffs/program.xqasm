@@ -1,0 +1,15 @@
+; slack_reads_indices_before_coeffs: SLACK reads its indices register
+; before its coeffs register, so a program with the wrong value in both
+; gets the fault for indices.
+;
+; spec/xqvm/SPEC.md (error precedence) and spec/xqvm/ISA.md (SLACK) order
+; the two reads. r0, the indices register, holds an int: TypeMismatch.
+; r1, the coeffs register, was never written: UnsetRegister. Reading
+; coeffs first would raise UnsetRegister instead.
+
+PUSH 7
+STOW r0          ; indices register holds an int
+PUSH 0           ; start_index
+PUSH 1           ; capacity
+SLACK r0 r1      ; coeffs register r1 is unset
+HALT
