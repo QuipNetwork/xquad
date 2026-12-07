@@ -18,12 +18,15 @@
 //! Execution cost units and the functions that count them.
 //!
 //! The VM meters execution in *steps*. A step is not an instruction: it is a
-//! unit of work, calibrated so that one step is one `NOP` dispatch and no
-//! step is cheaper than the operation it is charged for. Every instruction
-//! pays [`BASE_STEPS`](crate::metering::BASE_STEPS) before dispatch; the opcodes whose work scales with
-//! data the program controls -- evaluating a model, expanding a constraint,
-//! copying a register -- charge the extra units counted here before they do
-//! that work.
+//! unit of work, and no operation is charged fewer steps than it costs. The
+//! older constants are ratios to one `NOP` dispatch; the lookup and indexed
+//! write constants, and `MODEL_QUAD_TERM_STEPS`, are calibrated against the
+//! runtime's per-step price, about nine `NOP`s, in which the older ones are
+//! conservative (`spec/xqvm/METERING.md`, "What a Step Is"). Every
+//! instruction pays [`BASE_STEPS`](crate::metering::BASE_STEPS) before
+//! dispatch; the opcodes whose work scales with data the program controls --
+//! evaluating a model, expanding a constraint, copying a register -- charge
+//! the extra units counted here before they do that work.
 //!
 //! Without this, a single `ENERGY` over a model the program built itself
 //! costs one step and an embedder pricing `WeightPerStep * steps` underprices

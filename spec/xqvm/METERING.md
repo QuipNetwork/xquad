@@ -11,9 +11,25 @@ a thousand indices, copying a model out of a register. Step metering exists
 so that the cost an embedder charges (`WeightPerStep × steps`, per the
 Substrate pallet) tracks the work done, not the instruction count.
 
-One step is calibrated to be one `NOP` dispatch: dispatching any instruction
-costs at least one step, and no step is priced below the operation it is
-charged for.
+Dispatching any instruction costs at least one step, and no operation is
+charged fewer steps than it costs. The constants were calibrated in two
+units:
+
+- The older constants -- `BASE_STEPS`, `COEFF_WRITE_STEPS`,
+  `MODEL_TERM_STEPS`, `GRID_CELL_STEPS`, `SAMPLE_COPY_STEPS` and
+  `ELEMENT_COPY_STEPS` -- are ratios to one `NOP` dispatch, 3.137 ns on
+  the machine that measured them.
+- The newer ones -- `MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS`,
+  `VEC_LOOKUP_STEPS`, `VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` -- are
+  calibrated against the runtime's per-step price, 29.50 ns on the
+  validator's reference machine.
+
+The runtime's 29.50 ns is about nine times the 3.137 ns `NOP`, so the
+older constants overcharge in the newer unit: they are conservative, not
+underpriced. They are not recalibrated here. [How the constants were
+measured](#how-the-constants-were-measured) gives both derivations. The
+unit counts in this document are what is normative; neither nanosecond
+figure is.
 
 Every instruction charges [`BASE_STEPS`](#the-constants) before dispatch.
 Opcodes whose work scales with program-controlled data -- the length of a
@@ -74,11 +90,13 @@ observable behaviour and must be made in both places at once.
 ### How the constants were measured
 
 The constants are calibrated against wall-clock measurements of the native
-Rust VM, not chosen a priori. `xqvm/examples/metering_calibration.rs` runs
-each operation under test opposite a paired baseline that isolates it from
+Rust VM, not chosen a priori. The older constants are calibrated as
+follows; the newer ones, against the runtime's per-step price, are
+described after them. `xqvm/examples/metering_calibration.rs` runs each
+operation under test opposite a paired baseline that isolates it from
 everything the surrounding program also pays for (PUSH operands, dispatch
-overhead, setup), takes the median of 11 independent trials, and reports the
-ratio to `NOP`'s per-dispatch cost. Each constant is that ratio rounded up
+overhead, setup), takes the median of 11 independent trials, and reports
+the ratio to `NOP`'s per-dispatch cost. Each constant is that ratio rounded up
 to the nearest integer, floored at 1 -- rounding down would let an operation
 be metered for less than it costs, which is the underpricing this metering
 exists to close.
