@@ -209,9 +209,34 @@ Charging off the i64 rather than off the converted value is the point of the ord
 
 Step 3 follows the charge rather than preceding it so that the ordering adds no fault-identity change to programs that already run: under any budget below 32 GiB a size past the maximum exhausts the budget at step 2 and raises `MemoryLimitExceeded`, as it did before the maximum was stated. Step 3 is reachable only above that budget, and there it replaces what used to be a target-dependent answer -- `InvalidAllocation` on a 32-bit target, a sparse allocation on a 64-bit one -- with `InvalidAllocation` everywhere.
 
-**Error precedence.** Within one instruction, operand pops happen first (`StackUnderflow`), then the allocation charge, then type and range validation. An instruction can therefore raise `MemoryLimitExceeded` for work it would never have done, because the register it names holds the wrong type or the index it was given is out of range. That ordering is deliberate: the charge is what makes the later work safe to attempt, so it cannot be made conditional on that work succeeding.
+**Error precedence.** Within one instruction, work happens in a fixed order, and the first fault the order reaches is the instruction's fault:
 
-The exception is validation of the operands the charge is computed from, which comes before it because the charge has no size until it passes. `EQUALITY`, `ATLEAST` and `ATLEASTW` size their charge from their operand vecs, so each reads its `indices` register -- and `EQUALITY` and `ATLEASTW` their `coeffs` register -- as a `vec<int>` before charging, and `EQUALITY` and `ATLEASTW` compare the two lengths (`VecLengthMismatch`) before charging too. Before charging, `ATLEAST` also range-checks `k` against `(0, n]`, where `n` is the length of `indices`, and `ATLEASTW` rejects a non-positive `k` (`IndexOutOfBounds` for both), and `ATLEASTW` computes the weight sum and its excess over `k`, which the slack count comes from (`ArithmeticOverflow`). A length mismatch under a budget that could not pay the expansion is therefore `VecLengthMismatch`, not `MemoryLimitExceeded`. The model register is not validated before the charge: a charge sized from it reads it only as a model, as stated above, and its type check follows the charge, as does every index check against the model's size.
+1. The base step charge. Every instruction pays `BASE_STEPS` ([METERING.md](METERING.md)) before it does anything else, so a step budget that cannot pay it raises `StepLimitExceeded` whatever the instruction would have done next.
+2. Operand pops (`StackUnderflow`).
+3. Validation of the operands a charge is computed from, the exception set out below.
+4. The allocation charge (`MemoryLimitExceeded`).
+5. The formula step charge: the units [METERING.md](METERING.md#the-per-opcode-cost-table) adds on top of the base (`StepLimitExceeded`).
+6. Type and range validation of everything else.
+
+An opcode with no charge of one kind skips that step. Where an opcode pays both charges, bytes come before steps, so an instruction that can afford neither raises `MemoryLimitExceeded`. Either charge alone would bound the work; the order between them is fixed so that every implementation raises the same fault.
+
+An instruction can therefore raise `MemoryLimitExceeded` or `StepLimitExceeded` for work it would never have done, because the register it names holds the wrong type or the index it was given is out of range. That ordering is deliberate: the charge is what makes the later work safe to attempt, so it cannot be made conditional on that work succeeding.
+
+Two opcode families place the step charge against a size check differently. The sample allocators, `BSMX`, `SSMX` and `XSMX`, run the whole [allocator validation order](#allocation-budget), step 3's range check included, before their step charge, which prices filling the buffer step 4 allocates: a sample size past the maximum raises `InvalidAllocation` under a step budget that could not pay for the fill. A constraint that grows a model checks the grown size after both of its charges, with the rest of its validation, so a step budget that cannot pay the expansion raises `StepLimitExceeded` before a grown size past the maximum raises `InvalidAllocation`.
+
+The exception is validation of the operands a charge is computed from, which comes before both charges because the charge has no size until it passes:
+
+- The allocators reject a negative `size`, and `XQMX` and `XSMX` a domain width `k` below 2, before charging, as the allocator validation order states.
+- `INPUT` range-checks its slot (`CallDataIndex`) before charging, because the charge is the size of the calldata entry the slot names.
+- `ITER` reads its register as a vec (`UnsetRegister`, `TypeMismatch`) and checks a non-empty slice against the vec's length (`IndexOutOfBounds`) before charging, because the charge is over the elements the slice copies and over their type. An out-of-range slice is `IndexOutOfBounds` under any budget.
+- `LVAL` requires an active loop (`NoActiveLoop`) before charging for the element it copies.
+- `ROWSUM`, `COLSUM`, `ROWFIND` and `COLFIND` validate the register, its grid and the row or column index before charging the scan over that row or column.
+- `ENERGY` validates its model register, then its sample register, before charging the evaluation ([METERING.md](METERING.md#conformance)).
+- `EQUALITY`, `ATLEAST` and `ATLEASTW`, set out in the paragraph below.
+
+`SLACK` reads both its registers as `vec<int>` before charging too, although its charge is computed from `capacity`: the reads precede its `capacity <= 0` test ([ISA.md](ISA.md)), and the charge is paid only past that test.
+
+`EQUALITY`, `ATLEAST` and `ATLEASTW` size their charge from their operand vecs, so each reads its `indices` register -- and `EQUALITY` and `ATLEASTW` their `coeffs` register -- as a `vec<int>` before charging, and `EQUALITY` and `ATLEASTW` compare the two lengths (`VecLengthMismatch`) before charging too. Before charging, `ATLEAST` also range-checks `k` against `(0, n]`, where `n` is the length of `indices`, and `ATLEASTW` rejects a non-positive `k` (`IndexOutOfBounds` for both), and `ATLEASTW` computes the weight sum and its excess over `k`, which the slack count comes from (`ArithmeticOverflow`). A length mismatch under a budget that could not pay the expansion is therefore `VecLengthMismatch`, not `MemoryLimitExceeded`. The model register is not validated before the charge: a charge sized from it reads it only as a model, as stated above, and its type check follows the charge, as does every index check against the model's size.
 
 The domain check on the eight constraint opcodes comes immediately after the model register's type check and before every index or operand check against the model: a model that holds the wrong domain has no variables the constraint could address correctly. Every check an opcode makes before the model register's type check -- operand pops, the operand vecs' types, `VecLengthMismatch`, `ATLEAST`'s and `ATLEASTW`'s `k`, `ATLEASTW`'s weight sum (`ArithmeticOverflow`) and the charge -- is made before `NonBinaryModel` too, so a program that raised one of those still raises it.
 

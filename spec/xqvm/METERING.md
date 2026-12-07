@@ -20,7 +20,10 @@ Opcodes whose work scales with program-controlled data -- the length of a
 vector, the size of a model, the number of indices in a constraint -- charge
 additional units *before* doing that work, following the same discipline as
 the byte budget described in `spec/xqvm/SPEC.md` (Runtime Limits): a program
-that cannot pay for the work does none of it.
+that cannot pay for the work does none of it. Where each charge falls among
+an instruction's other faults -- the base charge first, the additional
+charge after the operand pops and the allocation charge -- is
+[SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule.
 
 ## The Step Counter
 
@@ -114,7 +117,8 @@ nanosecond figures.
 Every opcode charges `BASE_STEPS` for its own dispatch. The table below
 lists the *additional* charge an opcode adds on top of that base cost, and
 the point in its execution at which the charge lands -- always before the
-work it prices.
+work it prices, and ordered against the instruction's faults by
+[SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule.
 
 | Opcode | Additional charge | Count expression |
 |--------|--------------------|-------------------|
@@ -148,7 +152,9 @@ work it prices.
 | `ITER` (empty slice) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 
 The four grid scans charge *after* validating their operand and *before*
-walking the grid. An ungridded register or a row or column index outside its
+walking the grid, because the row or column they validate is what sizes the
+charge: the exception [SPEC.md](SPEC.md#allocation-budget)'s
+error-precedence rule makes for an operand a charge is computed from. An ungridded register or a row or column index outside its
 axis raises the fault it raised before this metering existed, having charged
 only `BASE_STEPS`; a scan that is going to happen pays for its full extent
 up front, whether or not it short-circuits. `ROWFIND` and `COLFIND` are
@@ -307,7 +313,9 @@ register operands is observable in the same way, since it decides which
 error a program with two ill-typed registers sees: `ENERGY` validates its
 model register completely -- that it holds an XQMX, and that the XQMX is in
 model mode -- before it looks at its sample register at all, and charges
-only after both operands have passed. Checking one property across both
+only after both operands have passed, as
+[SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule places a
+charge computed from its operands. Checking one property across both
 operands before checking the other is not conforming: for `ENERGY r0 r1`
 with a sample-mode XQMX in `r0` and an int in `r1`, the fault belongs to
 `r0`.

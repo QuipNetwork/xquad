@@ -1,0 +1,11 @@
+; base_charge_before_pops: an instruction pays BASE_STEPS before it pops
+; its operands, so a step budget that cannot pay it raises
+; StepLimitExceeded even where the pops would underflow.
+;
+; spec/xqvm/SPEC.md's error precedence puts the base step charge first.
+; PUSH spends the budget of 1; ADD needs two operands and finds one, but
+; its base charge is refused before it pops.
+
+PUSH 1
+ADD
+HALT
