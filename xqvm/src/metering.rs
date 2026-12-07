@@ -151,8 +151,12 @@ pub fn equality_expansion_steps(n: u64) -> u64 {
 }
 
 /// Cost of evaluating a model with `linear` nonzero linear and `quadratic`
-/// nonzero quadratic coefficients against a sample of `sample_len` values,
-/// including the read of every sample value.
+/// nonzero quadratic coefficients against a sample of `sample_len` values.
+///
+/// The charge has two parts: a step per sample element and a step per term
+/// accumulated. Only the second is work: `ENERGY` reads the sample at each
+/// term's variables, not at every element, so the per-element part is a
+/// conservative charge. Every multiplication and addition saturates.
 #[must_use]
 pub fn model_eval_steps(sample_len: u64, linear: u64, quadratic: u64) -> u64 {
     sample_len

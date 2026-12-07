@@ -68,7 +68,7 @@ observable behaviour and must be made in both places at once.
 | `VEC_LOOKUP_STEPS` | 1 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
 | `VEC_WRITE_STEPS` | 2 | One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
 | `MODEL_QUAD_TERM_STEPS` | 1 | One quadratic model term accumulated into an energy. |
-| `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
+| `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or counted by `ENERGY`'s conservative per-element charge. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
 ### How the constants were measured
@@ -201,7 +201,7 @@ work it prices, and ordered against the instruction's faults by
 | `EXCLUDE` | One `COEFF_WRITE_STEPS` for the quadratic term it writes | `COEFF_WRITE_STEPS` |
 | `IMPLIES` | Two `COEFF_WRITE_STEPS`, for the linear and the quadratic term it writes | `2 * COEFF_WRITE_STEPS` |
 | `REDUCE` | Four `COEFF_WRITE_STEPS`, for the three quadratic and one linear term the Rosenberg reduction writes | `4 * COEFF_WRITE_STEPS` |
-| `ENERGY` | Cost of reading the sample and accumulating every model term | [`model_eval_steps`](#model_eval_steps)`(sample_len, linear, quadratic)` |
+| `ENERGY` | A conservative charge per sample element, plus the cost of accumulating every model term | [`model_eval_steps`](#model_eval_steps)`(sample_len, linear, quadratic)` |
 | `RANGE` (empty loop) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 | `ITER` (empty slice) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 
@@ -300,8 +300,10 @@ counts: the number of its non-zero coefficients of each kind, since a write
 that leaves a coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)).
 They are `linear_len` and `quadratic_len` below. A quadratic term reads the
 sample at two variables, so it is priced at `MODEL_QUAD_TERM_STEPS`, which
-measures the same as a linear term.
-Both multiplications and the addition saturate. The charge has two parts:
+was measured on the reference machine and comes to 1 step, the value of
+`MODEL_TERM_STEPS`. The linear term was not re-measured there; it keeps its
+`NOP`-ratio calibration of 1 step.
+Every multiplication and addition saturates. The charge has two parts:
 a step for each of the sample's `sample_len` elements, and a step for each
 model term accumulated into the energy (`linear + quadratic` terms). Only
 the second is work: `ENERGY` reads the sample at each term's variables (`i`,
