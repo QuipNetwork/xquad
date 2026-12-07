@@ -188,3 +188,79 @@ fn w3_008_energy_charges_a_quadratic_term_one_step() {
     );
     assert_eq!(MODEL_QUAD_TERM_STEPS, 1);
 }
+
+/// QUI-2543: the lookup and indexed-write charges are keyed on the register's
+/// kind. A register of any other kind pays `BASE_STEPS` alone for the
+/// instruction and then raises the type fault, with no lookup or write
+/// charge in between (`spec/xqvm/METERING.md`, the per-opcode cost table).
+#[test]
+fn a_wrong_kind_register_pays_only_the_base_step() {
+    type Setup<'a> = &'a dyn Fn(&mut Vec<u8>) -> u64;
+    use xqvm::metering::SAMPLE_COPY_STEPS;
+    // Each setup fills r0 and returns the steps it charged.
+    let int_reg = |c: &mut Vec<u8>| {
+        push(c, 7);
+        op(c, I::Stow { reg: R(0) });
+        2 * BASE_STEPS
+    };
+    let sample_reg = |c: &mut Vec<u8>| {
+        push(c, 4);
+        op(c, I::Bsmx { reg: R(0) });
+        2 * BASE_STEPS + 4 * SAMPLE_COPY_STEPS
+    };
+    let vec_reg = |c: &mut Vec<u8>| {
+        op(c, I::VecI { reg: R(0) });
+        BASE_STEPS
+    };
+    let cases: [(&str, Setup<'_>, &[i64], I); 6] = [
+        (
+            "GETLINE on an int",
+            &int_reg,
+            &[0],
+            I::GetLine { reg: R(0) },
+        ),
+        (
+            "GETQUAD on a sample",
+            &sample_reg,
+            &[0, 1],
+            I::GetQuad { reg: R(0) },
+        ),
+        ("VECGET on an int", &int_reg, &[0], I::VecGet { reg: R(0) }),
+        (
+            "VECSET on an int",
+            &int_reg,
+            &[0, 1],
+            I::VecSet { reg: R(0) },
+        ),
+        (
+            "SETLINE on a vec",
+            &vec_reg,
+            &[0, 1],
+            I::SetLine { reg: R(0) },
+        ),
+        (
+            "ADDLINE on a vec",
+            &vec_reg,
+            &[0, 1],
+            I::AddLine { reg: R(0) },
+        ),
+    ];
+    for (name, setup, operands, probe) in cases {
+        let mut c = Vec::new();
+        let setup_steps = setup(&mut c);
+        for &v in operands {
+            push(&mut c, v);
+        }
+        op(&mut c, probe);
+        op(&mut c, I::Halt {});
+        let (r, vm) = run(c, vec![]);
+        assert!(
+            matches!(r, Err(Error::RegisterType { .. })),
+            "{name}: {r:?}"
+        );
+        // The operands' pushes and the probe pay BASE_STEPS each, and
+        // nothing more.
+        let probe_steps = (operands.len() as u64 + 1) * BASE_STEPS;
+        assert_eq!(vm.steps(), setup_steps + probe_steps, "{name}");
+    }
+}

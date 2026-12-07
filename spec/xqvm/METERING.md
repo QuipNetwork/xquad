@@ -228,6 +228,22 @@ work it prices, and ordered against the instruction's faults by
 | `RANGE` (empty loop) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 | `ITER` (empty slice) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 
+`GETLINE`, `GETQUAD`, `VECGET`, `VECSET`, and `SETLINE` and `ADDLINE` on a
+sample charge their lookup or write after their operand pops and before
+their type, index and domain checks: the general place of a formula step
+charge in [SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule,
+since a fixed charge is sized from no operand and has nothing to validate
+first. A step budget that cannot pay it raises `StepLimitExceeded`, even
+where the index is out of range or the value written to a sample is
+outside its domain. The charge is keyed on the register's kind, which the
+instruction reads without faulting on it: `GETLINE` charges on a model or
+a sample, `GETQUAD` on a model, `VECGET` and `VECSET` on a `vec<int>`, and
+`SETLINE` and `ADDLINE` on a sample, each at its row above. A register of
+any other kind is charged nothing beyond `BASE_STEPS`, and the instruction
+raises the type fault it raised before these charges existed. `SETLINE`
+and `ADDLINE` on a model keep their coefficient-write charge, paid after
+the allocation charge for the entry.
+
 The four grid scans charge *after* validating their operand and *before*
 walking the grid, because the row or column they validate is what sizes the
 charge: the exception [SPEC.md](SPEC.md#allocation-budget)'s
