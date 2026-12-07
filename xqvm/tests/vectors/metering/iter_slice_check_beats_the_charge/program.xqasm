@@ -8,8 +8,8 @@
 ; so the register's type and the slice bounds come first. The VECPUSH
 ; spends the allocation budget of 16 bytes exactly, and the five
 ; instructions before ITER plus its BASE_STEPS spend the step budget of 6
-; exactly: either charge would refuse. iter_slice_in_range_refused_by_the_charge
-; runs an in-range slice under the same budgets.
+; exactly. iter_slice_in_range_refused_by_the_charge runs an in-range
+; slice under the same budgets, and the copy's byte charge refuses it.
 
 VECI r0
 PUSH 7

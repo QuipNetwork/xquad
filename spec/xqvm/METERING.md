@@ -154,9 +154,10 @@ work it prices, and ordered against the instruction's faults by
 The four grid scans charge *after* validating their operand and *before*
 walking the grid, because the row or column they validate is what sizes the
 charge: the exception [SPEC.md](SPEC.md#allocation-budget)'s
-error-precedence rule makes for an operand a charge is computed from. An ungridded register or a row or column index outside its
-axis raises the fault it raised before this metering existed, having charged
-only `BASE_STEPS`; a scan that is going to happen pays for its full extent
+error-precedence rule makes for an operand a charge is computed from. An
+ungridded register or a row or column index outside its axis raises the
+fault it raised before this metering existed, having charged only
+`BASE_STEPS`; a scan that is going to happen pays for its full extent
 up front, whether or not it short-circuits. `ROWFIND` and `COLFIND` are
 charged for the whole row or column even though they stop at the first
 match, for the same reason the equality expansions are charged their worst
