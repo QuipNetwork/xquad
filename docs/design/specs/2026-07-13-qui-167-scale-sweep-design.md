@@ -4,7 +4,7 @@
 
 ## Goal
 
-Validate the XQVM prototype at scale: run the shipped MaxCut and TSP
+Validate the XQVM at scale: run the shipped MaxCut and TSP
 example encodings at growing problem sizes, measuring **correctness**
 (valid, verifiable, cross-VM-consistent solutions) and **performance**
 (per-stage wall time, peak memory, model shape) until each lane hits a

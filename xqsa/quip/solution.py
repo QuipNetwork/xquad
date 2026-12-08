@@ -197,7 +197,7 @@ def _answers(receipt: JobOrderReceipt) -> dict[Any, Any]:
     except KeyError as exc:
         raise QuipJobFailedError(
             receipt.order_id,
-            f"solution field {exc} is absent; the pre-release pallet field layout may have changed",
+            f"solution field {exc} is absent; a runtime upgrade may have changed the pallet field layout",
         ) from exc
 
 

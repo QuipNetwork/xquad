@@ -1013,8 +1013,8 @@ def _order_id_from_attributes(attrs: object) -> int | None:
     rather than guess.
 
     A bare-positional fallback (trusting ``attrs[0]`` as the order id) is
-    deliberately NOT attempted: if a pre-release event layout reorders to an
-    int-first field it would return a plausible-but-wrong id and ``solve()``
+    deliberately NOT attempted: if a runtime upgrade reorders the event layout
+    to an int-first field it would return a plausible-but-wrong id and ``solve()``
     would settle the wrong order silently. Better to raise "no order id found".
     """
     return _as_int_or_none(_attribute(attrs, "order_id"))
