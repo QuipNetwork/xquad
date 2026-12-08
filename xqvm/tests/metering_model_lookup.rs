@@ -15,7 +15,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! W3-008 (QUI-2543): a single lookup into a register structure is charged
+//! QUI-2543: a single lookup into a register structure is charged
 //! what a dependent chain of them costs on the reference machine, with 25%
 //! headroom and at least one step above the base (`spec/xqvm/METERING.md`,
 //! `quip-validator@0cc95c2`): `GETLINE` on a model 6 steps, `GETQUAD` 6,
@@ -227,10 +227,10 @@ fn a_grid_scan_of_a_model_pays_at_least_a_model_lookup() {
     assert_eq!(one_cell_model, 6);
 }
 
-/// W3-008: an indexed write into a vec, or into a sample's assignment, costs
+/// An indexed write into a vec, or into a sample's assignment, costs
 /// 3 steps.
 #[test]
-fn w3_008_indexed_writes_cost_a_vec_write() {
+fn indexed_writes_cost_a_vec_write() {
     use xqvm::metering::VEC_WRITE_STEPS;
     let mut vec_setup = Vec::new();
     op(&mut vec_setup, I::VecI { reg: R(0) });
@@ -255,9 +255,9 @@ fn w3_008_indexed_writes_cost_a_vec_write() {
     }
 }
 
-/// W3-008: each quadratic term of `ENERGY` costs 1 step, as a linear term.
+/// Each quadratic term of `ENERGY` costs 1 step, as a linear term.
 #[test]
-fn w3_008_energy_charges_a_quadratic_term_one_step() {
+fn energy_charges_a_quadratic_term_one_step() {
     use xqvm::metering::{MODEL_QUAD_TERM_STEPS, MODEL_TERM_STEPS, SAMPLE_COPY_STEPS};
     let energy = |linear: &[i64], quadratic: &[(i64, i64)]| {
         let mut c = Vec::new();

@@ -126,7 +126,7 @@ below what a program that populates its grid actually costs.
 
 `MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS`, `VEC_LOOKUP_STEPS`,
 `VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` are calibrated differently,
-against the embedder's per-step price rather than `NOP` (W3-008). Each
+against the embedder's per-step price rather than `NOP`. Each
 opcode is priced as the worst a program can make it over a structure just
 under the validator's 1 MiB calibration budget, not the VM's 1 GiB default
 memory limit: a read as a dependent chain, each read's result the next

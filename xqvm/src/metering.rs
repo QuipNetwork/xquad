@@ -81,7 +81,7 @@ pub const GRID_CELL_STEPS: u64 = 3;
 /// `quip-validator@0cc95c2`): the link's measured cost less its program load
 /// (one instruction at the embedder's per-byte price), 99.2 ns, with 25%
 /// headroom at the per-step price (29.50 ns),
-/// `ceil(1.25 * 99,175 ps / 29,504 ps) = 5` steps with the base step (W3-008),
+/// `ceil(1.25 * 99,175 ps / 29,504 ps) = 5` steps with the base step,
 /// raised to 6 by the cache margin below. A grid scan's cells
 /// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses; a
 /// one-cell scan has nothing to overlap with, so a scan of a model is charged
@@ -121,7 +121,7 @@ pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 5;
 pub const VEC_LOOKUP_STEPS: u64 = 1;
 
 /// Extra cost of one indexed write into a vec: `VECSET` on a `vec<int>`, and
-/// `SETLINE` or `ADDLINE` on a sample's assignment (W3-008). Calibrated from
+/// `SETLINE` or `ADDLINE` on a sample's assignment. Calibrated from
 /// writes at independent scattered indices over a structure just under the
 /// validator's 1 MiB calibration budget (the validator's
 /// `execute_vecset_scattered`, `execute_sample_setline_scattered` and
@@ -132,7 +132,7 @@ pub const VEC_LOOKUP_STEPS: u64 = 1;
 pub const VEC_WRITE_STEPS: u64 = 2;
 
 /// Cost of one quadratic term in `ENERGY`, which reads the sample at both of
-/// the term's variables (W3-008). Calibrated from `ENERGY` over a model of only
+/// the term's variables. Calibrated from `ENERGY` over a model of only
 /// quadratic terms whose reads scatter across a sample at the validator's 1 MiB
 /// calibration budget (the validator's `execute_energy_scattered` and
 /// `execute_energy_sparse`, `quip-validator@0cc95c2`: 14.5 and 14.1 ns a term):
