@@ -17,10 +17,10 @@
 
 //! FRAME pallet fixture that embeds the XQVM bytecode interpreter.
 //!
-//! This pallet is **not** for production use. It exists as a compile-time
-//! and runtime integration gate: if `xqvm`'s public API changes in a way
-//! that breaks Substrate pallet integration, CI fails here before it can
-//! reach `quip-validator`.
+//! This pallet is a CI fixture: a compile-time and runtime integration
+//! gate. If `xqvm`'s public API changes in a way that breaks Substrate
+//! pallet integration, CI fails here before it can reach
+//! `quip-validator`.
 //!
 //! # What it does
 //!

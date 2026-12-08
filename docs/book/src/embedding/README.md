@@ -56,9 +56,9 @@ uses when parsing text is not an option.
 ## On-Chain: The Pallet Fixture
 
 [Pallet Fixture](pallet.md) documents `fixtures/pallet-xqvm`, a Substrate
-FRAME pallet that embeds `xqvm` inside a runtime as an integration gate, not
-a production deployment path. It is a real, CI-tested example of a `no_std`
-embedder, and the one currently in this repository.
+FRAME pallet that embeds `xqvm` inside a runtime as an integration gate.
+It is a real, CI-tested example of a `no_std` embedder, and the one
+currently in this repository.
 
 ## On-Chain: Which Opcodes a Chain May Admit
 

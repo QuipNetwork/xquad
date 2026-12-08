@@ -4397,7 +4397,7 @@ def simulate(self, n_qubits, n_cbits, n_shots, instructions):
     return self._build_histogram(sampled, meas_map, n_cbits)
 ```
 
-Add the label-lookup helper (O(n) scan; acceptable since CPU sim is PoC-only):
+Add the label-lookup helper (an O(n) scan):
 
 ```python
 def _find_label(instructions: list, label_id: int) -> int:

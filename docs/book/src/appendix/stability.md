@@ -3,9 +3,9 @@
 XQuad is pre-1.0. The root
 [`README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/README.md)
 says so directly: the instruction set, the binary format, and the public
-API may still change before v1.0, and production use is not recommended
-yet. Read everything below in that light -- it describes the project's
-current process discipline, not a promise that anything is frozen.
+API may still change in a minor release before v1.0. Read everything
+below in that light -- it describes the project's current process
+discipline, not a promise that anything is frozen.
 
 ## What Is Versioned Together
 

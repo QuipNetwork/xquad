@@ -112,9 +112,9 @@ V16 and ``scalecodec`` decodes at most V14, so the stock client cannot read the
 chain at all. The shim pulls V14 through the versioned runtime API and is
 confined to the instances built here.
 
-Beta-testnet notice: the Quip devnet/testnet is pre-release. Pallet metadata,
-the signed-extension layout, and economic parameters can change between
-releases; pin a node image and re-validate after upgrades.
+Runtime upgrades: pallet metadata, the signed-extension layout, and economic
+parameters can change between Quip runtime releases; pin a node image and
+re-validate after upgrades.
 """
 
 import warnings

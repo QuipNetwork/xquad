@@ -2887,7 +2887,7 @@ class TestSolverQuipCollect:
         assert result.metadata["best_energy_milli"] == ranked
 
     def test_missing_pallet_field_raises_typed_error(self, monkeypatch) -> None:
-        # A pre-release field rename must surface as QuipJobFailedError, not a
+        # A runtime-upgrade field rename must surface as QuipJobFailedError, not a
         # bare KeyError escaping the QuipError hierarchy.
         from xqsa.quip import QuipJobFailedError
 
@@ -4418,7 +4418,7 @@ class TestSettleProposal:
 
     def test_positional_order_id_is_not_trusted(self) -> None:
         # A bare-positional attribute list is deliberately NOT trusted: a
-        # reordered pre-release event layout could otherwise yield a
+        # runtime upgrade that reorders the event layout could otherwise yield a
         # plausible-but-wrong id and settle the wrong order.
         from xqsa.quip import QuipMetadataError
 

@@ -5,8 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # XQuad
 
-> **Early public release.** The instruction set, binary format, and public API
-> may still change before v1.0. Production use is not recommended yet.
+> **Pre-1.0 release.** The instruction set, binary format, and public API
+> may still change in a minor release before v1.0.
 
 XQuad is a hardware-agnostic toolchain for expressing and running quadratic
 optimization problems (QUBO / Ising / integer) across quantum annealers and
