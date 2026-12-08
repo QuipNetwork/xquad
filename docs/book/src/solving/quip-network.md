@@ -625,7 +625,7 @@ on chain state or the round trip completing.
 ## Deprecated APIs
 
 Each of these warns with a `DeprecationWarning` and is removed in
-v0.7.0:
+v0.8.0:
 
 | Deprecated | Since | Use instead | Notes |
 |---|---|---|---|

@@ -230,6 +230,6 @@ raise `NonBinaryModel`.
 
 Apart from the CLI aliases above, the names that 0.4 deprecated are not
 removed in 0.6. They still work and still warn, and they are removed in
-v0.7.0. The [Deprecated APIs](../solving/quip-network.md#deprecated-apis)
+v0.8.0. The [Deprecated APIs](../solving/quip-network.md#deprecated-apis)
 table lists each one with its replacement. Moving to the replacements now
-leaves nothing to change for this when 0.7 arrives.
+leaves nothing to change for this when 0.8 arrives.
