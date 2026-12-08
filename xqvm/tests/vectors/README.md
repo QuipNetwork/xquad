@@ -153,8 +153,10 @@ degrading to an "unknown" fault.
 
 ### Fault ordering (QUI-1178)
 
-`spec/xqvm/SPEC.md` fixes the order of work within one instruction: pops,
-then the allocation charge, then validation. A fault that the order raises
+`spec/xqvm/SPEC.md` fixes the order of work within one instruction: the
+base step charge, pops, validation of the operands a charge is computed
+from, the allocation charge, the formula step charge, then the remaining
+validation. A fault that the order raises
 ahead of a register read or an index check is consensus-visible, and these
 vectors pin it:
 
@@ -172,7 +174,8 @@ Only `SETLINE`, `ADDLINE`, `SETQUAD` and `ADDQUAD` skip the
 charge on a register that is not a model, so an int or vec register in
 their place is a `TypeMismatch` at any budget, as is a sample under
 `SETQUAD` or `ADDQUAD`. `SETLINE` and `ADDLINE` accept a sample and
-write its assignment, uncharged. `EXCLUDE`,
+write its assignment with no allocation charge; the write's step charge
+is pinned in the next table. `EXCLUDE`,
 `IMPLIES` and `REDUCE` charge whatever the register holds, so on one of
 those an exhausted budget raises `MemoryLimitExceeded` ahead of the
 `TypeMismatch`, as `VECPUSH` does. For all seven, the observable ordering
@@ -185,6 +188,23 @@ model](../../../spec/xqvm/SPEC.md#allocation-budget)), so `ONEHOTR` and
 `ONEHOTC` on a sample are charged nothing and the type check decides. The
 ordering is visible only when the budget has no headroom past the
 sample's own allocation, which is how the two vectors are set up.
+
+The step charges have a place in the same order (QUI-1498). Each of these
+vectors runs against a budget the losing fault's charge, if it has one,
+could not pay, and the vectors marked as controls show that budget is
+really exhausted:
+
+| Order | Pinned by |
+|---|---|
+| `BASE_STEPS` before the operand pops | `metering/base_charge_before_pops` |
+| The allocation charge before the formula step charge, when both refuse | `metering/equality_bytes_refuse_before_steps`, control `metering/equality_steps_refuse_alone` |
+| `ITER`'s slice check before both charges | `metering/iter_slice_check_beats_the_charge`, control `metering/iter_slice_in_range_refused_by_the_charge` |
+| A sample allocator's size range check before its step charge | `metering/sample_size_check_beats_the_step_charge` |
+| A constraint's step charge before its grown-size check | `metering/growth_step_charge_beats_the_size_check` |
+| `ITER`'s charges before its loop-nesting cap | `metering/iter_charge_beats_the_loop_depth_cap`, control `metering/iter_loop_depth_cap_after_the_charge` |
+| `SLACK` reads `indices` before `coeffs` | `vector-ops/slack_reads_indices_before_coeffs` |
+| A lookup's or indexed write's step charge before its index or domain check (QUI-2543) | `metering/getline_step_charge_before_index_check`, control `metering/getline_index_check_after_the_charge`; `metering/vecset_step_charge_before_index_check`, control `metering/vecset_index_check_after_the_charge`; `metering/setline_sample_step_charge_before_domain_check`, control `metering/setline_sample_domain_check_after_the_charge` |
+| A lookup's or indexed write's step charge only on the register kinds its row names; any other kind pays `BASE_STEPS` alone before its type fault (QUI-2543) | `metering/getquad_sample_charged_nothing` |
 
 ## Authoring a new vector
 

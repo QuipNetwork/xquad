@@ -4,7 +4,7 @@
         lint-rust lint-python lint-policy check-atomic-spec check-commit-messages \
         check-release-notes \
         test-rust test-python check-docs-handwritten \
-        check-crate-publish check-python-dists check-release \
+        check-crate-publish check-python-dists check-macos-wheels check-release \
         check-version-sites list-version-sites set-version \
         check-branch-containment check-main-direct-push \
         deps deps-miri deps-py deps-wasm \
@@ -256,6 +256,13 @@ check-crate-publish:
 check-python-dists:
 	bash scripts/python-dists.sh check
 
+# macOS arm64 hosts only. Builds the macOS arm64 and x86_64 wheels into
+# dist-macos/ and checks each in a clean venv (scripts/macos-wheels.sh). CI
+# runs it as release:macos-wheels, whose wheels release:pypi uploads. Not
+# part of check-release: release:validate runs on Linux.
+check-macos-wheels:
+	bash scripts/macos-wheels.sh
+
 # check-version-sites leads: it is sub-second, and on a tag pipeline the
 # decisive failure belongs at the top of a 75-minute job's log rather than
 # after the crate dry-run. `-k` means the other two run regardless of
@@ -492,9 +499,10 @@ MYPY_VERSION := 2.4.0
 # `uvx <tool>@<version>`; Rust CLIs pin in scripts/cargo-tools.lock and
 # install through cargo. Vale is a Go binary distributed as a release
 # tarball, so it follows the third pattern already used for uv and
-# release-cli: a pinned version plus a curl fetch. Locally it is whatever
-# `vale` is on PATH -- nothing installs it for you, and scripts/lint-prose.sh
-# says so when it is missing.
+# release-cli: a pinned version plus a curl fetch. scripts/lint-prose.sh
+# reads this line the same way and runs no other version: a `vale` on PATH
+# that reports it, else the release tarball fetched and cached under
+# ${XDG_CACHE_HOME:-~/.cache}/xquad/vale/<version>/.
 VALE_VERSION := 3.15.1
 
 # Pinned uv version. The single source of truth for it: .gitlab/ci/setup.yml
@@ -513,6 +521,15 @@ VALE_VERSION := 3.15.1
 # lock with the PATH uv and warns when that differs from this value --
 # see its comment for why a warning rather than a gate.
 UV_VERSION := 0.11.7
+
+# Pinned maturin version for the release wheels. Every platform builds with
+# this one: .gitlab/ci/setup.yml's `python-publish` fragment installs it for
+# the Linux wheels, and scripts/macos-wheels.sh runs it through uvx for the
+# macOS wheels (QUI-2174). The wheels' platform tags come from what maturin
+# does, so a new release must not change them unreviewed. Local editable
+# installs are not pinned by this: they take maturin from the root
+# pyproject.toml's build-system range.
+MATURIN_VERSION := 1.16.0
 
 fmt: fmt-rs fmt-toml fmt-py
 

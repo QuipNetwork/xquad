@@ -7,7 +7,7 @@ Cutting a release publishes these artefacts in one shot from a single
 |---|----------|----------|----------|
 | 1 | [`xqvm`](xqvm/) | crates.io | before xqasm |
 | 2 | [`xqasm`](xqasm/) | crates.io | last Rust crate |
-| 3 | `xquad`: 2 abi3 wheels + sdist, carrying `xqffi`, `xqcp`, `xqsa`, `xquad` and the `xquad` command | PyPI | after the crates |
+| 3 | `xquad`: 4 abi3 wheels (Linux x86_64 and aarch64, macOS arm64 and x86_64) + sdist, carrying `xqffi`, `xqcp`, `xqsa`, `xquad` and the `xquad` command | PyPI | after the crates |
 | 4 | GitLab Release notes | GitLab | last -- `release:notes` |
 
 Triggered by `.gitlab/ci/release.yml`; see that file for the exact
@@ -98,7 +98,7 @@ Before cutting a tag:
    `release:validate` runs in CI, so it needs the same tooling that
    `.gitlab/ci/setup.yml` installs for that job:
 
-       uv tool install maturin==1.16.0 --with ziglang==0.17.1
+       uv tool install "maturin==$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile)" --with ziglang==0.17.1
        uv tool install 'twine>=6.1'
        bash scripts/install-cargo-tools.sh --only cargo-zigbuild
        rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
@@ -111,7 +111,21 @@ Before cutting a tag:
    is where `--with ziglang` put the package. Without it the run fails
    at `Failed to find zig` on the first wheel. On a host that is not
    Linux the run also builds a wheel for that host, which the smoke test
-   installs; it is never uploaded.
+   installs; it is never uploaded. The maturin version is
+   `MATURIN_VERSION` in the Makefile.
+
+   The two macOS wheels are built by `release:macos-wheels` on a Mac
+   runner, not by `release:validate`. On an Apple Silicon Mac,
+   `make check-macos-wheels` runs the same script
+   (`scripts/macos-wheels.sh`): it builds both wheels into
+   `dist-macos/` with the pinned maturin and installs each into a clean
+   venv, then imports `xquad` and `xqffi` and runs a program through
+   `xquad vm run`. It needs rustup and uv only. The x86_64 wheel is
+   checked under Rosetta; on a Mac without Rosetta the script warns
+   that it was not checked, and that wheel has to be checked by hand on
+   an Intel Mac before it is published. On a tag pipeline the script
+   fails instead of warning, so a release never uploads an unchecked
+   wheel.
 
 ## Cutting a release
 
@@ -420,6 +434,10 @@ and rerun the pipeline.
    python -c "import xquad; from xquad import vm, asm; v = vm.VM(); print('ok')"
    ```
 
+   On a Mac, run it in a shell with no Rust on `PATH`: pip should
+   install the macOS wheel, and a fallback to the sdist fails there
+   instead of quietly compiling.
+
 3. **Yank superseded broken releases.** If this release exists to
    replace an unusable one -- v0.3.1's Python wheels carried no
    importable package directory (QUI-1020) -- yank the old version once
@@ -456,16 +474,31 @@ and rerun the pipeline.
   that `CARGO_REGISTRY_TOKEN` has `Protected: yes`, that the tag
   matches the protected `v*` pattern, and that the `xquad` PyPI
   project's Trusted Publisher lists `env = release`.
+- **`release:crates` and `release:pypi` never start on the tag:** both
+  wait on `release:macos-wheels`, which needs a runner from the
+  `[macos, arm64]` pool. A pending job there means no Mac in the pool is
+  online; nothing has been published to either registry. GitLab fails a
+  job that stays pending with no runner, and CI retries it twice. If it
+  has failed by the time a Mac is back, retry `release:macos-wheels` by
+  hand and the chain continues.
+- **`release:macos-wheels` fails on the tag with `Rosetta is not
+  installed`:** the runner that took the job cannot run the x86_64
+  wheel, and a tag does not publish a wheel it has not checked. Retry
+  the job so another Mac takes it, or install Rosetta on that runner
+  (`softwareupdate --install-rosetta`).
+- **`release:pypi` fails before uploading with `expected one xquad wheel
+  tagged ...`:** `dist/` was not exactly the sdist and the four release
+  wheels, so nothing was uploaded. A missing macOS tag usually means
+  `release:macos-wheels`' artifact did not arrive: retry that job, then
+  `release:pypi`.
 
 ## What this pipeline does *not* do yet
 
-- **macOS and Windows prebuilt wheels.** `pip install xquad` ships
-  prebuilt abi3 wheels for linux-x86_64 and linux-aarch64 (CPython
-  >= 3.13). macOS and Windows users can still install from PyPI --
+- **Windows prebuilt wheels.** `pip install xquad` ships prebuilt
+  abi3 wheels (CPython >= 3.13) for Linux x86_64 and aarch64 and for
+  macOS arm64 and x86_64. Windows users can still install from PyPI --
   pip falls back to the published sdist and builds `xqffi` from
-  source, which requires a Rust toolchain (rustc >= 1.85). Native
-  macOS/Windows wheels would eliminate that requirement but need
-  platform-specific CI runners.
+  source, which requires a Rust toolchain (rustc >= 1.85).
 - **Automated version selection.** `make set-version` writes every site,
   but which version comes next, and regenerating the three lockfiles
   after it, are still by hand.

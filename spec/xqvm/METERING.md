@@ -11,16 +11,38 @@ a thousand indices, copying a model out of a register. Step metering exists
 so that the cost an embedder charges (`WeightPerStep × steps`, per the
 Substrate pallet) tracks the work done, not the instruction count.
 
-One step is calibrated to be one `NOP` dispatch: dispatching any instruction
-costs at least one step, and no step is priced below the operation it is
-charged for.
+Dispatching any instruction costs at least one step, and no operation is
+charged fewer steps than it costs. The constants were calibrated in two
+units:
+
+- The older constants -- `BASE_STEPS`, `COEFF_WRITE_STEPS`,
+  `MODEL_TERM_STEPS`, `GRID_CELL_STEPS`, `SAMPLE_COPY_STEPS` and
+  `ELEMENT_COPY_STEPS` -- are ratios to one `NOP` dispatch, 3.137 ns on
+  the machine that measured them.
+- The newer ones -- `MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS`,
+  `VEC_LOOKUP_STEPS`, `VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` -- are
+  calibrated against the runtime's per-step price, 29.50 ns on the
+  validator's reference machine.
+
+The runtime's 29.50 ns is about nine times the 3.137 ns `NOP`, so in the
+newer unit the older constants are expected to overcharge. Only
+`GRID_CELL_STEPS` was re-measured on the reference machine, and it holds at
+3; the others are not recalibrated here. [How the constants were
+measured](#how-the-constants-were-measured) gives both derivations. The
+unit counts in this document are what is normative; neither nanosecond
+figure is.
 
 Every instruction charges [`BASE_STEPS`](#the-constants) before dispatch.
 Opcodes whose work scales with program-controlled data -- the length of a
-vector, the size of a model, the number of indices in a constraint -- charge
-additional units *before* doing that work, following the same discipline as
-the byte budget described in `spec/xqvm/SPEC.md` (Runtime Limits): a program
-that cannot pay for the work does none of it.
+vector, the size of a model, the number of indices in a constraint -- or
+whose single access costs more than a dispatch -- a model lookup, an indexed
+vec or sample access -- charge additional units *before* doing that work,
+following the same discipline as the byte budget described in
+`spec/xqvm/SPEC.md` (Runtime Limits): a program that cannot pay for the work
+does none of it. Where each charge falls among an instruction's other
+faults -- the base charge first, the additional charge after the operand
+pops and the allocation charge -- is [SPEC.md](SPEC.md#allocation-budget)'s
+error-precedence rule.
 
 ## The Step Counter
 
@@ -49,7 +71,7 @@ charge is tested, and `1 + (2^64 - 1)` is not representable.
 
 ## The Constants
 
-The six constants below live in `xqvm/src/metering.rs`.
+The eleven constants below live in `xqvm/src/metering.rs`.
 `xqvm/tests/metering_spec.rs` checks them against this table, name for name
 and value for value. Changing a value here is a breaking change to
 observable behaviour and must be made in both places at once.
@@ -60,17 +82,24 @@ observable behaviour and must be made in both places at once.
 | `COEFF_WRITE_STEPS` | 13 | One coefficient written into a model's sparse map. |
 | `MODEL_TERM_STEPS` | 1 | One model term accumulated into an energy. |
 | `GRID_CELL_STEPS` | 3 | One cell of a grid's linear surface read by a row or column scan. |
-| `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or read by `ENERGY`. |
+| `MODEL_LOOKUP_STEPS` | 5 | One linear coefficient read from a model by `GETLINE`, on top of `BASE_STEPS`. |
+| `MODEL_QUAD_LOOKUP_STEPS` | 5 | One quadratic coefficient read from a model by `GETQUAD`, on top of `BASE_STEPS`. |
+| `VEC_LOOKUP_STEPS` | 1 | One indexed read of a vec (`VECGET`) or of a sample's assignment (`GETLINE`), on top of `BASE_STEPS`. |
+| `VEC_WRITE_STEPS` | 2 | One indexed write into a vec (`VECSET`) or a sample's assignment (`SETLINE`, `ADDLINE`), on top of `BASE_STEPS`. |
+| `MODEL_QUAD_TERM_STEPS` | 1 | One quadratic model term accumulated into an energy. |
+| `SAMPLE_COPY_STEPS` | 1 | One sample element written by a sample allocator, or counted by `ENERGY`'s conservative per-element charge. |
 | `ELEMENT_COPY_STEPS` | 1 | One `i64` copied out of a vec. |
 
 ### How the constants were measured
 
 The constants are calibrated against wall-clock measurements of the native
-Rust VM, not chosen a priori. `xqvm/examples/metering_calibration.rs` runs
-each operation under test opposite a paired baseline that isolates it from
+Rust VM, not chosen a priori. The older constants are calibrated as
+follows; the newer ones, against the runtime's per-step price, are
+described after them. `xqvm/examples/metering_calibration.rs` runs each
+operation under test opposite a paired baseline that isolates it from
 everything the surrounding program also pays for (PUSH operands, dispatch
-overhead, setup), takes the median of 11 independent trials, and reports the
-ratio to `NOP`'s per-dispatch cost. Each constant is that ratio rounded up
+overhead, setup), takes the median of 11 independent trials, and reports
+the ratio to `NOP`'s per-dispatch cost. Each constant is that ratio rounded up
 to the nearest integer, floored at 1 -- rounding down would let an operation
 be metered for less than it costs, which is the underpricing this metering
 exists to close.
@@ -95,6 +124,61 @@ populated so that every lookup hits: a scan over a sparse row can
 short-circuit on misses, and calibrating against that would price the scan
 below what a program that populates its grid actually costs.
 
+`MODEL_LOOKUP_STEPS`, `MODEL_QUAD_LOOKUP_STEPS`, `VEC_LOOKUP_STEPS`,
+`VEC_WRITE_STEPS` and `MODEL_QUAD_TERM_STEPS` are calibrated differently,
+against the embedder's per-step price rather than `NOP`. Each
+opcode is priced as the worst a program can make it over a structure just
+under the validator's 1 MiB calibration budget, not the VM's 1 GiB default
+memory limit: a read as a dependent chain, each read's result the next
+read's index, so every read waits for the last and nothing overlaps or
+prefetches it; a write at scattered independent indices; an `ENERGY`
+quadratic term over a model whose terms' reads scatter across the sample.
+The validator measures one benchmark per shape on its reference machine
+(`quip-validator@0cc95c2`), takes out the link's other opcodes and its
+program load (each of the link's instructions at the per-byte price), and
+charges `ceil(1.25 * measured_ns / 29.504)` steps in all, 25% headroom at
+the runtime's per-step price of 29.50 ns. On top of the rule, a cache margin
+for validators whose L3 or memory is slower than the reference machine's:
+- a one-line read of a vec or a sample's assignment charges at least 2
+  steps in all, which lifts `VEC_LOOKUP_STEPS` from 0 to 1;
+- a descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model)
+  charges one step above the rule. A model's tree at that budget is about
+  0.7 MiB, past even the reference machine's 512 KiB L2, so its four to six
+  dependent cache lines a lookup already come from L3 or memory there, and
+  a validator whose L3 or memory is slower pays more for each; at the rule
+  alone `GETLINE` would keep only 48 ns of headroom.
+
+`GETQUAD`'s 6 has a second reason: the rule's 4.895 steps sit 2% inside
+5, and its benchmark under-represents it -- its `PUSH` is credited at a
+bare step, its keys resolve on their first component, and its model holds
+16,379 pairs of the 21,845 the budget allows.
+
+The table gives each operation's measured cost, the total the rule gives
+it, and the total it is charged, `BASE_STEPS` included. The two differ
+where the cache margin adds a step, and for `VECSET` and a sample
+`SETLINE`, which share `VEC_WRITE_STEPS` with the dearest write,
+`ADDLINE` on a sample.
+
+| Operation | Measured | Rule | Charged | Constant |
+|-----------|---------:|-----:|--------:|----------|
+| `GETLINE` on a model | 99.2 ns | 5 | 6 | `MODEL_LOOKUP_STEPS = 5` |
+| `GETQUAD` | 115.5 ns | 5 | 6 | `MODEL_QUAD_LOOKUP_STEPS = 5` |
+| `VECGET` | 21.5 ns | 1 | 2 | `VEC_LOOKUP_STEPS = 1` |
+| `GETLINE` on a sample | 21.8 ns | 1 | 2 | `VEC_LOOKUP_STEPS = 1` |
+| `VECSET` | 37.8 ns | 2 | 3 | `VEC_WRITE_STEPS = 2` |
+| `SETLINE` on a sample | 44.8 ns | 2 | 3 | `VEC_WRITE_STEPS = 2` |
+| `ADDLINE` on a sample | 51.3 ns | 3 | 3 | `VEC_WRITE_STEPS = 2` (the dearest write) |
+| `ENERGY` quadratic term | 14.1 to 14.5 ns | 1 | 1 | `MODEL_QUAD_TERM_STEPS = 1` |
+
+The grid scans keep `GRID_CELL_STEPS = 3` a cell, measured on the same
+machine at 61.5 and 66.6 ns a cell (strides of 11 and 144 keys), 3 steps by
+the same rule: a scan's lookups are independent, so the CPU overlaps their
+misses. A one-cell scan has nothing to overlap with: a model resized to one
+column makes every `ROWSUM` a single descent whose result can index the
+next, the dependent chain `GETLINE` is priced for. A scan of a model is
+therefore charged at least `MODEL_LOOKUP_STEPS`, which only a one-cell scan
+reaches, since two cells already cost 6.
+
 `COEFF_WRITE_STEPS` prices two distinct operations and is the maximum of the
 two: `coeff_write_ns` measures the insert-only write (`SETLINE`, `SETQUAD`)
 and `coeff_rmw_ns` the read-modify-write one (`ADDLINE`, `ADDQUAD`, and every
@@ -114,7 +198,8 @@ nanosecond figures.
 Every opcode charges `BASE_STEPS` for its own dispatch. The table below
 lists the *additional* charge an opcode adds on top of that base cost, and
 the point in its execution at which the charge lands -- always before the
-work it prices.
+work it prices, and ordered against the instruction's faults by
+[SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule.
 
 | Opcode | Additional charge | Count expression |
 |--------|--------------------|-------------------|
@@ -127,14 +212,18 @@ work it prices.
 | `SSMX` | One `SAMPLE_COPY_STEPS` per sample element allocated | `size * SAMPLE_COPY_STEPS` |
 | `XSMX` | One `SAMPLE_COPY_STEPS` per sample element allocated | `size * SAMPLE_COPY_STEPS` |
 | `SLACK` | Two `ELEMENT_COPY_STEPS` per entry appended | `entries * 2 * ELEMENT_COPY_STEPS` |
-| `SETLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
-| `ADDLINE` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
+| `GETLINE` | One `MODEL_LOOKUP_STEPS` on a model register, one `VEC_LOOKUP_STEPS` on a sample register | `MODEL_LOOKUP_STEPS` or `VEC_LOOKUP_STEPS` |
+| `GETQUAD` | One `MODEL_QUAD_LOOKUP_STEPS` (the register must be a model) | `MODEL_QUAD_LOOKUP_STEPS` |
+| `VECGET` | One `VEC_LOOKUP_STEPS` on a `vec<int>` register | `VEC_LOOKUP_STEPS` |
+| `SETLINE` | One `COEFF_WRITE_STEPS` on a model target, one `VEC_WRITE_STEPS` on a sample target | `COEFF_WRITE_STEPS` or `VEC_WRITE_STEPS` |
+| `ADDLINE` | One `COEFF_WRITE_STEPS` on a model target, one `VEC_WRITE_STEPS` on a sample target | `COEFF_WRITE_STEPS` or `VEC_WRITE_STEPS` |
+| `VECSET` | One `VEC_WRITE_STEPS` on a `vec<int>` register | `VEC_WRITE_STEPS` |
 | `SETQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
 | `ADDQUAD` | One `COEFF_WRITE_STEPS`, model targets only | `COEFF_WRITE_STEPS` |
-| `ROWSUM` | One `GRID_CELL_STEPS` per cell of the row it scans | `cols * GRID_CELL_STEPS` |
-| `COLSUM` | One `GRID_CELL_STEPS` per cell of the column it scans | `rows * GRID_CELL_STEPS` |
-| `ROWFIND` | One `GRID_CELL_STEPS` per cell of the row it scans | `cols * GRID_CELL_STEPS` |
-| `COLFIND` | One `GRID_CELL_STEPS` per cell of the column it scans | `rows * GRID_CELL_STEPS` |
+| `ROWSUM` | One `GRID_CELL_STEPS` per cell of the row it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(cols * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `cols * GRID_CELL_STEPS` on a sample |
+| `COLSUM` | One `GRID_CELL_STEPS` per cell of the column it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(rows * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `rows * GRID_CELL_STEPS` on a sample |
+| `ROWFIND` | One `GRID_CELL_STEPS` per cell of the row it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(cols * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `cols * GRID_CELL_STEPS` on a sample |
+| `COLFIND` | One `GRID_CELL_STEPS` per cell of the column it scans, and on a model at least `MODEL_LOOKUP_STEPS` | `max(rows * GRID_CELL_STEPS, MODEL_LOOKUP_STEPS)` on a model, `rows * GRID_CELL_STEPS` on a sample |
 | `ONEHOTR` | Worst-case cost of the equality expansion over the row's indices; `cols` is read from a model register and is 0 otherwise ([SPEC.md](SPEC.md#allocation-budget)) | [`equality_expansion_steps`](#equality_expansion_steps)`(cols)` |
 | `ONEHOTC` | Worst-case cost of the equality expansion over the column's indices; `rows` is read from a model register and is 0 otherwise ([SPEC.md](SPEC.md#allocation-budget)) | [`equality_expansion_steps`](#equality_expansion_steps)`(rows)` |
 | `EQUALITY` | Worst-case cost of the equality expansion | [`equality_expansion_steps`](#equality_expansion_steps)`(len(indices))` |
@@ -143,14 +232,33 @@ work it prices.
 | `EXCLUDE` | One `COEFF_WRITE_STEPS` for the quadratic term it writes | `COEFF_WRITE_STEPS` |
 | `IMPLIES` | Two `COEFF_WRITE_STEPS`, for the linear and the quadratic term it writes | `2 * COEFF_WRITE_STEPS` |
 | `REDUCE` | Four `COEFF_WRITE_STEPS`, for the three quadratic and one linear term the Rosenberg reduction writes | `4 * COEFF_WRITE_STEPS` |
-| `ENERGY` | Cost of reading the sample and accumulating every model term | [`model_eval_steps`](#model_eval_steps)`(sample_len, terms)` |
+| `ENERGY` | A conservative charge per sample element, plus the cost of accumulating every model term | [`model_eval_steps`](#model_eval_steps)`(sample_len, linear, quadratic)` |
 | `RANGE` (empty loop) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 | `ITER` (empty slice) | One `BASE_STEPS` per instruction the skip scan consumes | `skipped * BASE_STEPS` |
 
+`GETLINE`, `GETQUAD`, `VECGET`, `VECSET`, and `SETLINE` and `ADDLINE` on a
+sample charge their lookup or write after their operand pops and before
+their type, index and domain checks: the general place of a formula step
+charge in [SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule,
+since the charge is sized from no operand value and has nothing to validate
+first. A step budget that cannot pay it raises `StepLimitExceeded`, even
+where the index is out of range or the value written to a sample is outside
+its domain. Which charge applies depends on the register's kind, which the
+instruction reads without validating it: `GETLINE` charges on a model or a
+sample, `GETQUAD` on a model, `VECGET` and `VECSET` on a `vec<int>`, and
+`SETLINE` and `ADDLINE` on a sample, each at its row above. A register of
+any other kind is charged nothing beyond `BASE_STEPS`, and the instruction
+raises the type fault it raised before these charges existed. `SETLINE` and
+`ADDLINE` on a model keep their coefficient-write charge, paid after the
+allocation charge for the entry.
+
 The four grid scans charge *after* validating their operand and *before*
-walking the grid. An ungridded register or a row or column index outside its
-axis raises the fault it raised before this metering existed, having charged
-only `BASE_STEPS`; a scan that is going to happen pays for its full extent
+walking the grid, because the row or column they validate is what sizes the
+charge: the exception [SPEC.md](SPEC.md#allocation-budget)'s
+error-precedence rule makes for an operand a charge is computed from. An
+ungridded register or a row or column index outside its axis raises the
+fault it raised before this metering existed, having charged only
+`BASE_STEPS`; a scan that is going to happen pays for its full extent
 up front, whether or not it short-circuits. `ROWFIND` and `COLFIND` are
 charged for the whole row or column even though they stop at the first
 match, for the same reason the equality expansions are charged their worst
@@ -229,18 +337,26 @@ unbounded work for free.
 ### `model_eval_steps`
 
 ```
-model_eval_steps(sample_len, terms) = sample_len * SAMPLE_COPY_STEPS
-                                     + terms * MODEL_TERM_STEPS
+model_eval_steps(sample_len, linear, quadratic) = sample_len * SAMPLE_COPY_STEPS
+                                                + linear * MODEL_TERM_STEPS
+                                                + quadratic * MODEL_QUAD_TERM_STEPS
 ```
 
-`terms` is the model's linear-entry count plus its quadratic-entry count:
-the number of its non-zero coefficients, since a write that leaves a
-coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)). The
-same two counts are `linear_len` and `quadratic_len` below.
-Both multiplications and the addition saturate. This charges for `ENERGY`
-reading the sample in its register (`sample_len` elements) and
-accumulating every model term into the energy (`terms` terms); both halves
-are computed and charged before either the read or the accumulation begins.
+`linear` and `quadratic` are the model's linear-entry and quadratic-entry
+counts: the number of its non-zero coefficients of each kind, since a write
+that leaves a coefficient at `0` removes the entry ([SPEC.md](SPEC.md#xqmx)).
+They are `linear_len` and `quadratic_len` below. A quadratic term reads the
+sample at two variables, so it is priced at `MODEL_QUAD_TERM_STEPS`, which
+was measured on the reference machine and comes to 1 step, the value of
+`MODEL_TERM_STEPS`. The linear term was not re-measured there; it keeps its
+`NOP`-ratio calibration of 1 step.
+Every multiplication and addition saturates. The charge has two parts:
+a step for each of the sample's `sample_len` elements, and a step for each
+model term accumulated into the energy (`linear + quadratic` terms). Only
+the second is work: `ENERGY` reads the sample at each term's variables (`i`,
+and `j` for a quadratic term), not every element, so the per-element part
+is a conservative overcharge. Both parts are computed and charged before the
+accumulation begins.
 The sample is read in place: `ENERGY` allocates nothing that scales with
 the sample or the model, so it charges no memory.
 
@@ -307,7 +423,9 @@ register operands is observable in the same way, since it decides which
 error a program with two ill-typed registers sees: `ENERGY` validates its
 model register completely -- that it holds an XQMX, and that the XQMX is in
 model mode -- before it looks at its sample register at all, and charges
-only after both operands have passed. Checking one property across both
+only after both operands have passed, as
+[SPEC.md](SPEC.md#allocation-budget)'s error-precedence rule places a
+charge computed from its operands. Checking one property across both
 operands before checking the other is not conforming: for `ENERGY r0 r1`
 with a sample-mode XQMX in `r0` and an int in `r1`, the fault belongs to
 `r0`.

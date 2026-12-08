@@ -30,16 +30,26 @@ Vale is stubbed rather than invoked. `make test-py` runs in an image that
 carries no Vale binary (it is installed only for the `docs:handwritten`
 job), and the behaviour under test belongs to the script and not to Vale:
 what the script does with a given exit code and a given stream is exactly
-the thing that was wrong. Two cases pin the real Vale 3.15.1 contract the
+the thing that was wrong. Three cases pin the real Vale contract the
 script reads -- alerts on stdout, configuration failures on stderr -- and
-run only where the binary is present.
+run only where the pinned release is at hand, on PATH or in the cache the
+script fills.
+
+The script runs only the Vale release the Makefile pins, fetching it when
+it has to. Those cases stub `curl` and `uname` too: no test downloads
+anything, and each one asserts which URLs the script asked for.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import os
+import platform
+import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -48,22 +58,41 @@ SCRIPT = Path(__file__).resolve().parents[1] / "lint-prose.sh"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RULES_DIR = REPO_ROOT / ".vale" / "styles" / "XQuad"
 
+PINNED = re.search(
+    r"^VALE_VERSION[ \t]*:=[ \t]*(\S+)",
+    (REPO_ROOT / "Makefile").read_text(encoding="utf-8"),
+    re.MULTILINE,
+).group(1)
+RELEASE_URL = f"https://github.com/errata-ai/vale/releases/download/v{PINNED}"
+
 ALERT_LINE = "page.md:3:12:XQuad.Dashes:Write `--` rather than —."
 CONFIG_ERROR = "/repo/.vale.ini:0:E201:The path '/repo/.nope' does not exist."
 
 
-def write_vale_stub(bin_dir: Path, *, stdout: str = "", stderr: str = "", code: int = 0) -> None:
-    """Install a `vale` on PATH that emits fixed output and exits `code`."""
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    stub = bin_dir / "vale"
-    stub.write_text(
+def vale_stub_text(*, stdout: str = "", stderr: str = "", code: int = 0, version: str = PINNED) -> str:
+    """A `vale` that emits fixed output and exits `code`.
+
+    `vale --version` answers `vale version <version>`, the pinned release
+    unless a case says otherwise.
+    """
+    return (
         "#!/bin/sh\n"
+        f"if [ \"$1\" = --version ]; then echo 'vale version {version}'; exit 0; fi\n"
         f"[ -n '{stdout}' ] && printf '%s\\n' {stdout!r}\n"
         f"[ -n '{stderr}' ] && printf '%s\\n' {stderr!r} >&2\n"
-        f"exit {code}\n",
-        encoding="utf-8",
+        f"exit {code}\n"
     )
-    stub.chmod(0o755)
+
+
+def write_executable(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def write_vale_stub(bin_dir: Path, **behaviour: object) -> None:
+    """Install a `vale` on PATH; see `vale_stub_text` for `behaviour`."""
+    write_executable(bin_dir / "vale", vale_stub_text(**behaviour))
 
 
 # The system directories every case needs for bash, grep and sort, and
@@ -77,7 +106,8 @@ def run_script(page: Path, path: str, **env: str) -> subprocess.CompletedProcess
     """Run the linter over one page with `path` as its PATH.
 
     A named page keeps the run off the 72-page book sweep, so a case turns
-    on the stub's verdict rather than on the state of the tree.
+    on the stub's verdict rather than on the state of the tree. HOME is the
+    page's directory, so the Vale cache starts empty in every case.
     """
     return subprocess.run(
         ["bash", str(SCRIPT), str(page)],
@@ -99,6 +129,69 @@ def page(tmp_path: Path) -> Path:
     target = tmp_path / "page.md"
     target.write_text("# Page\n\nBody.\n", encoding="utf-8")
     return target
+
+
+def cached_vale(home: Path) -> Path:
+    """Where the script caches the pinned Vale for a run with this HOME."""
+    return home / ".cache" / "xquad" / "vale" / PINNED / "vale"
+
+
+def host_asset() -> str:
+    """The release tarball the script picks for this host."""
+    system = {"Darwin": "macOS", "Linux": "Linux"}.get(platform.system())
+    machine = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "64-bit", "AMD64": "64-bit"}.get(platform.machine())
+    if system is None or machine is None:
+        pytest.skip(f"Vale publishes no tarball for {platform.system()} {platform.machine()}")
+    return f"vale_{PINNED}_{system}_{machine}.tar.gz"
+
+
+def write_release(releases: Path, vale_text: str, *, checksum: str | None = None) -> str:
+    """Lay out a fake pinned release for the `curl` stub to serve.
+
+    Writes this host's tarball holding `vale_text` as `vale`, and the
+    release's checksums file listing it -- with the tarball's real digest
+    unless `checksum` overrides it. Returns the tarball's name.
+    """
+    asset = host_asset()
+    payload = vale_text.encode("utf-8")
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        member = tarfile.TarInfo("vale")
+        member.size = len(payload)
+        member.mode = 0o755
+        archive.addfile(member, io.BytesIO(payload))
+    releases.mkdir(parents=True, exist_ok=True)
+    (releases / asset).write_bytes(buffer.getvalue())
+    digest = checksum or hashlib.sha256(buffer.getvalue()).hexdigest()
+    (releases / f"vale_{PINNED}_checksums.txt").write_text(f"{digest}  {asset}\n", encoding="utf-8")
+    return asset
+
+
+def write_curl_stub(bin_dir: Path, log: Path, releases: Path | None) -> None:
+    """Install a `curl` that serves files from `releases` by URL basename.
+
+    Every URL asked for is appended to `log`. With `releases` None it fails
+    the way curl does offline, so a case can assert the script never
+    reached for the network as well as what it does when it cannot.
+    """
+    serve = (
+        f'cp "{releases}/$(basename "$url")" "$out"\n'
+        if releases is not None
+        else "echo 'curl: (6) Could not resolve host: github.com' >&2; exit 6\n"
+    )
+    write_executable(
+        bin_dir / "curl",
+        "#!/bin/sh\n"
+        'out=""; url=""\n'
+        "while [ $# -gt 0 ]; do\n"
+        '    case "$1" in -o) out="$2"; shift 2 ;; *) url="$1"; shift ;; esac\n'
+        "done\n"
+        f'echo "$url" >> "{log}"\n' + serve,
+    )
+
+
+def requested(log: Path) -> list[str]:
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 def test_clean_run_passes(page: Path, tmp_path: Path) -> None:
@@ -153,29 +246,185 @@ def test_an_alert_count_exit_is_still_a_prose_failure(page: Path, tmp_path: Path
     assert "findings above" in result.stderr
 
 
-def test_missing_vale_is_a_setup_error(page: Path) -> None:
-    assert shutil.which("vale", path=SYSTEM_PATH) is None, "SYSTEM_PATH is meant to carry no vale"
+def test_pinned_vale_on_path_is_used_without_a_download(page: Path, tmp_path: Path) -> None:
+    """CI's case: the `vale` fragment installs the pin on PATH."""
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_vale_stub(bin_dir)
+    write_curl_stub(bin_dir, log, releases=None)
 
-    result = run_script(page, SYSTEM_PATH)
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert requested(log) == []
+    assert not cached_vale(tmp_path).exists()
+
+
+def test_another_vale_on_path_is_passed_over_for_the_pinned_release(page: Path, tmp_path: Path) -> None:
+    """A Vale at another version never sees the page.
+
+    The PATH stub would report an alert if it were asked to lint, so the
+    clean pass shows the fetched pinned copy ran instead.
+    """
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_vale_stub(bin_dir, stdout=ALERT_LINE, code=1, version="0.0.1")
+    asset = write_release(tmp_path / "releases", vale_stub_text())
+    write_curl_stub(bin_dir, log, releases=tmp_path / "releases")
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ALERT_LINE not in result.stdout
+    assert f"reports version 0.0.1, not the pinned {PINNED}" in result.stderr
+    assert requested(log) == [f"{RELEASE_URL}/{asset}", f"{RELEASE_URL}/vale_{PINNED}_checksums.txt"]
+    assert cached_vale(tmp_path).is_file()
+    assert sorted(path.name for path in cached_vale(tmp_path).parent.iterdir()) == ["vale"]
+
+
+def test_a_cached_pinned_vale_is_reused(page: Path, tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_executable(cached_vale(tmp_path), vale_stub_text())
+    write_curl_stub(bin_dir, log, releases=None)
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert requested(log) == []
+
+
+def test_a_cached_vale_at_another_version_is_replaced(page: Path, tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_executable(cached_vale(tmp_path), vale_stub_text(stdout=ALERT_LINE, code=1, version="0.0.1"))
+    write_release(tmp_path / "releases", vale_stub_text())
+    write_curl_stub(bin_dir, log, releases=tmp_path / "releases")
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(requested(log)) == 2
+    assert f"vale version {PINNED}" in cached_vale(tmp_path).read_text(encoding="utf-8")
+
+
+def test_a_failed_download_is_a_setup_error(page: Path, tmp_path: Path) -> None:
+    """Offline with no Vale at hand: exit 2, naming the pin and the way out."""
+    assert shutil.which("vale", path=SYSTEM_PATH) is None, "SYSTEM_PATH is meant to carry no vale"
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_curl_stub(bin_dir, log, releases=None)
+
+    result = run_script(page, stubbed(bin_dir))
 
     assert result.returncode == 2
-    assert "vale is not on PATH" in result.stderr
+    assert "could not download" in result.stderr
+    assert f"runs only Vale {PINNED}" in result.stderr
+    assert f"releases/tag/v{PINNED}" in result.stderr
+    assert len(requested(log)) == 1
+    assert list(cached_vale(tmp_path).parent.iterdir()) == []
 
 
-@pytest.mark.skipif(shutil.which("vale") is None, reason="vale is not installed")
+def test_a_checksum_mismatch_is_a_setup_error(page: Path, tmp_path: Path) -> None:
+    """A tarball that does not match the release checksum is never run."""
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_release(tmp_path / "releases", vale_stub_text(), checksum="0" * 64)
+    write_curl_stub(bin_dir, log, releases=tmp_path / "releases")
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 2
+    assert "does not match the release checksum" in result.stderr
+    assert list(cached_vale(tmp_path).parent.iterdir()) == []
+
+
+def test_an_interrupted_download_leaves_no_staging_directory(page: Path, tmp_path: Path) -> None:
+    """A run killed mid-download cleans up after itself.
+
+    The `curl` stub writes part of the tarball and then signals the
+    script, the way a Ctrl-C or a killed `make` reaches it. No handled
+    failure runs, so only the exit trap can remove the staging directory.
+    """
+    bin_dir = tmp_path / "bin"
+    write_executable(
+        bin_dir / "curl",
+        "#!/bin/sh\n"
+        'out=""\n'
+        "while [ $# -gt 0 ]; do\n"
+        '    case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac\n'
+        "done\n"
+        'printf partial > "$out"\n'
+        "kill -TERM $PPID\n",
+    )
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 143
+    assert list(cached_vale(tmp_path).parent.iterdir()) == []
+
+
+def test_an_unknown_platform_is_a_setup_error(page: Path, tmp_path: Path) -> None:
+    """A host Vale publishes no tarball for fails before any download."""
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "curl.log"
+    write_curl_stub(bin_dir, log, releases=None)
+    write_executable(bin_dir / "uname", '#!/bin/sh\n[ "$1" = -s ] && echo Plan9 || echo mips\n')
+
+    result = run_script(page, stubbed(bin_dir))
+
+    assert result.returncode == 2
+    assert "no release for this host (Plan9 mips)" in result.stderr
+    assert f"releases/tag/v{PINNED}" in result.stderr
+    assert requested(log) == []
+
+
+def pinned_vale_dir() -> Path | None:
+    """A directory holding the real pinned Vale, or None.
+
+    The Vale on PATH when it reports the pin, else the copy a local
+    `make check-docs-prose` cached. The real-Vale cases put it first on
+    PATH, so they run wherever the script itself would run that release.
+    """
+    on_path = shutil.which("vale")
+    candidates = [Path(on_path)] if on_path else []
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    candidates.append(cache_home / "xquad" / "vale" / PINNED / "vale")
+    for candidate in candidates:
+        if not os.access(candidate, os.X_OK):
+            continue
+        result = subprocess.run([str(candidate), "--version"], capture_output=True, text=True)
+        if result.stdout.strip() == f"vale version {PINNED}":
+            return candidate.parent
+    return None
+
+
+PINNED_VALE_DIR = pinned_vale_dir()
+requires_pinned_vale = pytest.mark.skipif(
+    PINNED_VALE_DIR is None,
+    reason=f"vale {PINNED} is neither on PATH nor cached; run `make check-docs-prose` once",
+)
+
+
+def real_path() -> str:
+    """A PATH resolving `vale` to the real pinned release."""
+    return f"{PINNED_VALE_DIR}:{SYSTEM_PATH}"
+
+
+@requires_pinned_vale
 def test_real_vale_reports_alerts_on_stdout(tmp_path: Path) -> None:
     """Pins the Vale contract the stubs above encode."""
     target = tmp_path / "page.md"
     target.write_text("# Page\n\nAn em-dash — here.\n", encoding="utf-8")
 
-    result = run_script(target, os.environ.get("PATH", SYSTEM_PATH))
+    result = run_script(target, real_path())
 
     assert result.returncode == 1
     assert "XQuad.Dashes" in result.stdout
     assert "findings above" in result.stderr
 
 
-@pytest.mark.skipif(shutil.which("vale") is None, reason="vale is not installed")
+@requires_pinned_vale
 def test_real_vale_reports_a_broken_config_on_stderr(tmp_path: Path) -> None:
     """The other half of the contract, without breaking the tree's config.
 
@@ -188,11 +437,7 @@ def test_real_vale_reports_a_broken_config_on_stderr(tmp_path: Path) -> None:
     target = tmp_path / "page.md"
     target.write_text("# Page\n\nBody.\n", encoding="utf-8")
 
-    result = run_script(
-        target,
-        os.environ.get("PATH", SYSTEM_PATH),
-        VALE_CONFIG_PATH=str(broken),
-    )
+    result = run_script(target, real_path(), VALE_CONFIG_PATH=str(broken))
 
     assert result.returncode == 2
     assert "configuration or runtime error" in result.stderr
@@ -237,7 +482,7 @@ def test_a_missing_rule_file_is_a_setup_error(page: Path, tmp_path: Path) -> Non
     assert "Dashes" in result.stderr
 
 
-@pytest.mark.skipif(shutil.which("vale") is None, reason="vale is not installed")
+@requires_pinned_vale
 def test_real_vale_is_silent_about_a_missing_rule(tmp_path: Path) -> None:
     """Pins the Vale behaviour the guard above exists to compensate for.
 
@@ -258,7 +503,7 @@ def test_real_vale_is_silent_about_a_missing_rule(tmp_path: Path) -> None:
     target.write_text("# Page\n\nAn em-dash — and an emoji 🎉.\n", encoding="utf-8")
 
     result = subprocess.run(
-        ["vale", "--no-global", "--config", str(config), "--output", "line", str(target)],
+        [str(PINNED_VALE_DIR / "vale"), "--no-global", "--config", str(config), "--output", "line", str(target)],
         capture_output=True,
         text=True,
     )

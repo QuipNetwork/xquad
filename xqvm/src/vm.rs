@@ -1186,6 +1186,40 @@ impl Vm {
         Ok(())
     }
 
+    /// Charge the step cost of one linear write into `reg`: a coefficient
+    /// write on a model, an indexed write (`VEC_WRITE_STEPS`) on
+    /// a sample's assignment.
+    fn charge_line_write_steps(&mut self, pos: usize, reg: Register) -> Result<(), Error> {
+        match self.reg(reg) {
+            RegVal::Model(_) => self.charge_steps(pos, COEFF_WRITE_STEPS),
+            RegVal::Sample(_) => self.charge_steps(pos, metering::VEC_WRITE_STEPS),
+            _ => Ok(()),
+        }
+    }
+
+    /// Charge a row or column scan over `cells` cells of `reg`, which
+    /// [`Vm::grid_shape`] has already validated as a model or a sample.
+    ///
+    /// One `GRID_CELL_STEPS` per cell, and on a model at least
+    /// `MODEL_LOOKUP_STEPS`. `GRID_CELL_STEPS` is priced for a scan whose
+    /// lookups overlap; a one-cell scan has nothing to overlap with, and its
+    /// result can index the next scan, so without the floor a program could
+    /// resize a model to one column and read it through `ROWSUM` for less than
+    /// `GETLINE` charges for the same descent.
+    fn charge_grid_scan_steps(
+        &mut self,
+        pos: usize,
+        reg: Register,
+        cells: usize,
+    ) -> Result<(), Error> {
+        let per_cell = widen(cells).saturating_mul(GRID_CELL_STEPS);
+        let steps = match self.reg(reg) {
+            RegVal::Model(_) => per_cell.max(metering::MODEL_LOOKUP_STEPS),
+            _ => per_cell,
+        };
+        self.charge_steps(pos, steps)
+    }
+
     /// Charge the worst-case cost of an equality expansion over `n` terms.
     /// See [`equality_expansion_bytes`].
     fn charge_equality_expansion(&mut self, pos: usize, n: usize) -> Result<(), Error> {
@@ -2167,6 +2201,9 @@ impl Vm {
 
     fn exec_vec_get(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let idx = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::VecInt(_)) {
+            self.charge_steps(pos, metering::VEC_LOOKUP_STEPS)?;
+        }
         let vec = self
             .reg(reg)
             .as_vec_int()
@@ -2193,6 +2230,9 @@ impl Vm {
     fn exec_vec_set(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let val = self.pop(pos)?;
         let idx = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::VecInt(_)) {
+            self.charge_steps(pos, metering::VEC_WRITE_STEPS)?;
+        }
         let vec = self
             .reg_mut(reg)
             .as_vec_int_mut()
@@ -2340,6 +2380,11 @@ impl Vm {
 
     fn exec_get_line(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let i = self.pop(pos)?;
+        match self.reg(reg) {
+            RegVal::Model(_) => self.charge_steps(pos, metering::MODEL_LOOKUP_STEPS)?,
+            RegVal::Sample(_) => self.charge_steps(pos, metering::VEC_LOOKUP_STEPS)?,
+            _ => {}
+        }
         let grid = self
             .reg(reg)
             .as_xqmx_grid()
@@ -2358,7 +2403,7 @@ impl Vm {
         let val = self.pop(pos)?;
         let i = self.pop(pos)?;
         self.charge_coefficient(pos, reg, LINEAR_ENTRY_BYTES)?;
-        self.charge_coefficient_steps(pos, reg)?;
+        self.charge_line_write_steps(pos, reg)?;
         let mut grid = self
             .reg_mut(reg)
             .as_xqmx_grid_mut()
@@ -2378,7 +2423,7 @@ impl Vm {
         let delta = self.pop(pos)?;
         let i = self.pop(pos)?;
         self.charge_coefficient(pos, reg, LINEAR_ENTRY_BYTES)?;
-        self.charge_coefficient_steps(pos, reg)?;
+        self.charge_line_write_steps(pos, reg)?;
         let mut grid = self
             .reg_mut(reg)
             .as_xqmx_grid_mut()
@@ -2409,6 +2454,9 @@ impl Vm {
     fn exec_get_quad(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let j = self.pop(pos)?;
         let i = self.pop(pos)?;
+        if matches!(self.reg(reg), RegVal::Model(_)) {
+            self.charge_steps(pos, metering::MODEL_QUAD_LOOKUP_STEPS)?;
+        }
         let m = self.reg(reg).as_model().map_err(|e| Error::RegisterType {
             reg: reg.slot(),
             expected: "model",
@@ -2538,7 +2586,7 @@ impl Vm {
         // program-controlled, so charge for the whole row before walking it
         // (QUI-1056). Charged after the index check so an out-of-range row
         // faults for the same reason it did before metering existed.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         // The position along the row is the column. It is below `cols`,
         // which RESIZE took from an i64, so try_from never fails.
@@ -2556,7 +2604,7 @@ impl Vm {
         let line = self.grid_shape(reg)?.column(pos, col)?;
         // O(rows) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         // The position down the column is the row, below `rows`; see ROWFIND.
         let result = line
@@ -2572,7 +2620,7 @@ impl Vm {
         let line = self.grid_shape(reg)?.row(pos, row)?;
         // O(cols) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         let sum = sum_line(&grid, line, pos)?;
         self.push_stack(sum, pos)?;
@@ -2584,7 +2632,7 @@ impl Vm {
         let line = self.grid_shape(reg)?.column(pos, col)?;
         // O(rows) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_grid_scan_steps(pos, reg, line.len)?;
         let grid = self.grid_checked(reg);
         let sum = sum_line(&grid, line, pos)?;
         self.push_stack(sum, pos)?;
@@ -3045,17 +3093,21 @@ impl Vm {
         // the sample slot is rejected. `spec/xqvm/HLF.md` (`ENERGY`
         // Computation) gives the formula.
         //
-        // Both halves of this are O(model): every sample element is read
-        // and every coefficient is accumulated. Charge for both before
-        // either happens, or a program can buy an arbitrarily large model
-        // walk for one step (QUI-1056). The sample is read in place, not
-        // copied: a copy would be a heap allocation the memory budget never
-        // sees.
+        // The charge has two O(model) parts: a step for each sample element
+        // and a step (`MODEL_TERM_STEPS`, or `MODEL_QUAD_TERM_STEPS` for a
+        // quadratic term) for each coefficient accumulated. Only the second
+        // is work: `ENERGY` reads the sample at each term's variables (`i`,
+        // and `j` for a quadratic term), not every element, so the
+        // per-element part is a conservative overcharge. Charge for both
+        // before either happens, or a program can buy an arbitrarily large
+        // model walk for one step (QUI-1056). The sample is read in place,
+        // not copied: a copy would be a heap allocation the memory budget
+        // never sees.
         // The model register is checked before the sample register, in
         // operand order, so that a program holding the wrong type in both
         // sees the model register's error. The order is normative -- see `spec/xqvm/METERING.md` (Conformance).
-        let terms = match self.reg(model) {
-            RegVal::Model(m) => m.linear_len().saturating_add(m.quadratic_len()),
+        let (linear, quadratic) = match self.reg(model) {
+            RegVal::Model(m) => (m.linear_len(), m.quadratic_len()),
             other => {
                 return Err(Error::RegisterType {
                     reg: model.slot(),
@@ -3074,7 +3126,10 @@ impl Vm {
                 });
             }
         };
-        self.charge_steps(pos, model_eval_steps(widen(sample_len), widen(terms)))?;
+        self.charge_steps(
+            pos,
+            model_eval_steps(widen(sample_len), widen(linear), widen(quadratic)),
+        )?;
         let (RegVal::Model(m), RegVal::Sample(s)) = (self.reg(model), self.reg(sample)) else {
             unreachable!("model and sample register types checked above")
         };

@@ -171,12 +171,21 @@
         - export PATH="${HOME}/.local/bin:${PATH}"
         - export UV_CACHE_DIR="${CI_PROJECT_DIR}/.uv-cache"
     vale:
-        # Same Makefile-as-source-of-truth idiom as `uv` above, and the
-        # same asymmetry: CI installs the pin, a contributor runs whatever
-        # `vale` is on their PATH. Vale is a Go binary published as a
-        # release tarball, so neither of this repository's other pinning
-        # mechanisms fits it -- uvx for Python tools, cargo-tools.lock for
-        # Rust CLIs -- and it lands here with release-cli instead.
+        # Same Makefile-as-source-of-truth idiom as `uv` above.
+        # scripts/lint-prose.sh reads the same line, runs a `vale` on PATH
+        # only when it reports this version, and otherwise fetches the
+        # release itself, which is what a contributor's machine does. CI
+        # keeps its own fetch rather than leaning on the script's: it puts
+        # the binary on PATH before the job script runs, under curl's
+        # --retry-all-errors, with no cache directory to manage in a
+        # throwaway container, and the script then finds the pin on PATH
+        # and fetches nothing. Both read VALE_VERSION from the Makefile, so
+        # they cannot run different releases.
+        #
+        # Vale is a Go binary published as a release tarball, so neither of
+        # this repository's other pinning mechanisms fits it -- uvx for
+        # Python tools, cargo-tools.lock for Rust CLIs -- and it lands here
+        # with release-cli instead.
         #
         # Not a static binary, despite being Go: it links glibc and
         # libstdc++ for the spell checker. On alpine that means gcompat,
@@ -224,8 +233,13 @@
         # Both pinned: the release wheels' platform tags and glibc floor
         # come from what these two do, so a new upstream release must not
         # change them unreviewed. The versions quip-validator builds the
-        # quip-signer wheels with (its ci-toolchain.Dockerfile).
-        - uv tool install maturin==1.16.0 --with-requirements /dev/null --with ziglang==0.17.1
+        # quip-signer wheels with (its ci-toolchain.Dockerfile). maturin's
+        # pin is MATURIN_VERSION in the Makefile, grepped out the way the
+        # `uv` fragment reads UV_VERSION, because scripts/macos-wheels.sh
+        # builds the macOS wheels with the same one (QUI-2174).
+        - MATURIN_VERSION="$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' "${CI_PROJECT_DIR}/Makefile" | head -n1)"
+        - '[ -n "${MATURIN_VERSION}" ] || { echo "maturin: could not read MATURIN_VERSION from Makefile" >&2; exit 1; }'
+        - uv tool install "maturin==${MATURIN_VERSION}" --with-requirements /dev/null --with ziglang==0.17.1
         # twine >=6.1 added preliminary OIDC trusted-publishing support;
         # earlier versions fall back to an interactive prompt when no
         # token env is present, which hangs the CI.

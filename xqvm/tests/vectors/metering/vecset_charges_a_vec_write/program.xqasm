@@ -1,0 +1,28 @@
+; vecset_charges_a_vec_write (QUI-2543): VECSET on a vec<int> charges
+; VEC_WRITE_STEPS on top of BASE_STEPS, 3 steps in all.
+;
+; spec/xqvm/METERING.md prices VECSET at one VEC_WRITE_STEPS (2) and
+; VECGET at one VEC_LOOKUP_STEPS (1). The VECGET reads the written element
+; back, so the output shows the write happened.
+;
+; Steps: 1 for VECI, 4 for the two pushes onto the vec, 2 for VECSET's
+; operands and 3 for VECSET, 1 for the index and 2 for VECGET, 1 for STOW,
+; 2 for the output and 1 for HALT: 17. A VM that charged VECSET the base
+; step alone would report 15.
+
+VECI r0
+PUSH 10
+VECPUSH r0
+PUSH 20
+VECPUSH r0
+
+PUSH 1
+PUSH 7
+VECSET r0        ; vec[1] = 7
+
+PUSH 1
+VECGET r0        ; 7
+STOW r1
+PUSH 0
+OUTPUT r1
+HALT

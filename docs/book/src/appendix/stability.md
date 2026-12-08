@@ -52,6 +52,8 @@ semver as Cargo reads it, where the leftmost non-zero field is the major: before
 That policy governs the crate versions -- it is not a commitment that nothing
 observable will ever break before `1.0`. Treat every `0.x` release as a
 snapshot, not a foundation to build on without re-checking. The breaking
+changes in v0.7.0 are listed in [Migrating from 0.6 to
+0.7](migration-0.7.md). The breaking
 changes in v0.6.0 are listed in [Migrating from 0.5 to
 0.6](migration-0.6.md). The breaking
 changes in v0.5.0 are listed in [Migrating from 0.4 to
