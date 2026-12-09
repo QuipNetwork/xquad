@@ -417,6 +417,18 @@ verify:substrate-deny:
           optional: true
     rules:
         - if: $CI_COMMIT_TAG
+        # The cache writer (QUI-2638); see the note on `cache:` below. It
+        # changes the cache policy and nothing else: every pipeline it
+        # matches was already admitted, a protected ref by the clause
+        # after it and a merge request by the lock's place in the path
+        # list. It has to sit above both, because the first match wins
+        # and neither of them sets the variable.
+        - if: $CI_COMMIT_REF_PROTECTED == "true" || $CI_PIPELINE_SOURCE == "merge_request_event"
+          changes:
+              paths:
+                  - fixtures/pallet-xqvm/Cargo.lock
+          variables:
+              SUBSTRATE_DENY_CACHE_POLICY: pull-push
         - if: $CI_COMMIT_REF_PROTECTED == "true"
         - if: $CI_PIPELINE_SOURCE == "merge_request_event"
           changes:
@@ -427,6 +439,10 @@ verify:substrate-deny:
               compare_to: refs/heads/main
     variables:
         CARGO_TOOLS: taplo,cargo-deny
+        # The fixture cache entry's policy. `pull` unless the writer rule
+        # above matched; `rules:variables` overrides a job variable of
+        # the same name.
+        SUBSTRATE_DENY_CACHE_POLICY: pull
     # 20m: nothing compiles, but a cold run clones the polkadot-sdk fork
     # and downloads every crate in the fixture graph before cargo-deny can
     # resolve it. That download is the part of test:substrate's 40m cold
@@ -440,6 +456,36 @@ verify:substrate-deny:
     # keeps it apart from test:substrate's entry on the same lock, which
     # also carries the fixture's `target/` -- restoring that here would
     # unpack a full FRAME build this job never reads.
+    #
+    # The second entry is pulled, and written only by a pipeline that
+    # changes the fixture's lock (QUI-2638). Its key is a hash of that
+    # lock, so a run on an unchanged lock restores everything the next
+    # one needs and has nothing new to save. Left at the default pull-push it archived and uploaded both
+    # directories again after every cache hit, and on the hoare runner
+    # that upload twice hung until the 20m timeout after cargo-deny had
+    # already passed (jobs 18730463705 on `dev`, 18767507594 on `main`).
+    # Why the cache store hangs is QUI-2493; this only stops the job
+    # asking it for an upload it does not need.
+    #
+    # The writer rule is `changes:` on the lock, on a protected ref or a
+    # merge request. A branch name alone would not do: both hung jobs
+    # were cache hits on `dev` and `main` pushes. On a push `changes:`
+    # compares with the previous push, so the push that lands a new lock
+    # on `dev`, `main` or a release branch writes its entry. Merge
+    # requests need a writer of their own because the project keeps
+    # separate caches for protected and unprotected refs: there
+    # `changes:` compares with the merge base, so each pipeline of a
+    # merge request that touches the lock writes the unprotected entry
+    # that later merge requests on the same lock read. A branch pipeline
+    # with no merge request never writes.
+    #
+    # What this gives up: an entry is written once per key, by whichever
+    # runner the writing job landed on. If that upload fails, or a later
+    # job lands on a runner with a different cache store, the job runs
+    # cold (the download the timeout above is sized for) until the lock
+    # next changes. To write it again by hand, run a pipeline on the
+    # branch from the web UI: `changes:` is always true off a push or
+    # merge-request event, so the writer rule matches.
     cache:
         - key:
               files:
@@ -454,5 +500,6 @@ verify:substrate-deny:
           paths:
               - .cargo/registry/
               - .cargo/git/
+          policy: $SUBSTRATE_DENY_CACHE_POLICY
     script:
         - make -k lint-deny-fixture
