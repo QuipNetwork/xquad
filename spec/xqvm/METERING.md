@@ -387,25 +387,27 @@ names it explicitly at each site.
 
 ## Known Slack: `EQUALITY` and the `ATLEAST` Family
 
-`EQUALITY`, `ATLEAST`, and `ATLEASTW` each clone the contents of their
-`indices` register (and, for `EQUALITY`, the `coeffs` register too) a few
-instructions above the point where `equality_expansion_steps` is charged,
+`EQUALITY`, `ATLEAST`, and `ATLEASTW` each read the contents of their
+`indices` register (and, for `EQUALITY` and `ATLEASTW`, the `coeffs`
+register too) above the point where `equality_expansion_steps` is charged,
 in order to validate vector lengths and compute the model growth the
-expansion will require. Each clone is O(n) in the number of indices; the
-charge that follows prices the O(n^2) expansion.
+expansion will require: `EQUALITY` scans `indices` for its largest element
+and `ATLEASTW` sums `coeffs`. Each read is O(n) in the number of indices;
+the charge that follows prices the O(n^2) expansion.
 
-This means up to O(n) element copies happen before the step charge lands,
+This means up to O(n) element reads happen before the step charge lands,
 uncharged by `equality_expansion_steps` (which prices the expansion, not
 the setup that determines its size). This is deliberate slack, not an
-oversight: closing it would require restructuring all three handlers so
-that the length validation and growth computation happen without cloning,
-and the O(n) cost it hides is dominated by the O(n^2) charge that follows
-for any `n` large enough to matter. A conforming implementation is not
-required to reproduce this slack exactly -- the observable contract is the
-step *count*, defined by the formulas above, not the sequence of internal
-clones that precedes it -- but an implementation that charges for the
-setup clones in addition to the formula would overcharge relative to this
-specification and fail conformance.
+oversight: the charge cannot be sized before the vectors that size it have
+been read, and the O(n) cost it hides is dominated by the O(n^2) charge
+that follows for any `n` large enough to matter. `xqvm` reads the vectors
+in place, so the setup is work and not memory: it makes no copy of either
+register. A conforming implementation is not required to reproduce this
+slack exactly -- the observable contract is the step *count*, defined by
+the formulas above, not the sequence of internal reads that precedes it --
+but an implementation that charges for the setup in addition to the
+formula would overcharge relative to this specification and fail
+conformance.
 
 ## Conformance
 
