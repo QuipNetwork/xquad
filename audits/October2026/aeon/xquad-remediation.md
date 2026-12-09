@@ -35,7 +35,7 @@ Each commit identifier is a commit on the remediation branch.
 
 ## Related changes
 
-The remediation also closes two observations from the observations list of the report,
+The remediation also closes two observations from section 9.1 of the report,
 which are not numbered findings:
 
 - O3, block byte ranges that run past a terminator: `b8af67a`.
