@@ -1239,6 +1239,81 @@ impl Vm {
         })
     }
 
+    /// Borrow the `vec<int>` in `r` in place, as an operand of `EQUALITY`,
+    /// `ATLEAST` or `ATLEASTW`.
+    ///
+    /// A slice of the register's own storage, not a copy: a copy is heap the
+    /// allocation budget never sees. An unset register reports
+    /// [`Error::RegisterType`] with `got: "unset"`, as these three always
+    /// have, rather than the [`Error::UnsetRegister`] of
+    /// [`Vm::require_vec_int`].
+    fn vec_int_operand(&self, r: Register) -> Result<&[i64], Error> {
+        self.reg(r)
+            .as_vec_int()
+            .map(Vec::as_slice)
+            .map_err(|e| Error::RegisterType {
+                reg: r.slot(),
+                expected: "vec<int>",
+                got: e.actual.kind_name(),
+            })
+    }
+
+    /// Borrow the model in `model` mutably, beside the operand vecs
+    /// [`Vm::vec_int_operand`] has already accepted, read in place.
+    ///
+    /// The register file is split around the model's slot, so the model and
+    /// its operands are disjoint borrows of one file and no operand is copied
+    /// or moved out to make room for the mutable one. Two operands may name
+    /// the same register; both borrows of it are shared.
+    ///
+    /// The model register is discriminated here and nowhere earlier, which
+    /// keeps its type check after the charge (`spec/xqvm/SPEC.md`, error
+    /// precedence).
+    ///
+    /// # Errors
+    /// [`Error::RegisterType`] when `model` does not hold a model. That
+    /// covers a program naming one register as both the model and an
+    /// operand: the register passed as a `vec<int>`, so it fails here.
+    ///
+    /// # Panics
+    /// If an operand does not hold a `vec<int>`. The caller validated each
+    /// through [`Vm::vec_int_operand`] and no register has been written
+    /// since; an operand sharing the model's slot is rejected above.
+    fn model_beside_operands<const N: usize>(
+        &mut self,
+        model: Register,
+        operands: [Register; N],
+    ) -> Result<(&mut XqmxModel, [&[i64]; N]), Error> {
+        let slot = usize::from(model.slot());
+        let Some((below, from_model)) = self.regs.split_at_mut_checked(slot) else {
+            unreachable!("register slot {slot} always valid in a 256-slot file")
+        };
+        let Some((target, above)) = from_model.split_first_mut() else {
+            unreachable!("register slot {slot} always valid in a 256-slot file")
+        };
+        let m = target.as_model_mut().map_err(|e| Error::RegisterType {
+            reg: model.slot(),
+            expected: "model",
+            got: e.actual.kind_name(),
+        })?;
+        let (below, above) = (&*below, &*above);
+        let vecs = operands.map(|r| {
+            let operand = usize::from(r.slot());
+            let held = match operand.checked_sub(slot) {
+                None => below.get(operand),
+                Some(past) => past.checked_sub(1).and_then(|i| above.get(i)),
+            };
+            match held {
+                Some(RegVal::VecInt(v)) => v.as_slice(),
+                _ => unreachable!(
+                    "operand register r{} was read as a vec<int> before the charge",
+                    r.slot()
+                ),
+            }
+        });
+        Ok((m, vecs))
+    }
+
     /// Raise unless `r` holds a vec of either kind.
     ///
     /// Separated from the arms that consume the vec so that a caller can
@@ -2765,28 +2840,16 @@ impl Vm {
     ) -> Result<StepResult, Error> {
         let penalty = self.pop(pos)?;
         let target = self.pop(pos)?;
-        let idx_vec: Vec<i64> = self
-            .reg(indices)
-            .as_vec_int()
-            .map_err(|e| Error::RegisterType {
-                reg: indices.slot(),
-                expected: "vec<int>",
-                got: e.actual.kind_name(),
-            })?
-            .clone();
-        let coeff_vec: Vec<i64> = self
-            .reg(coeffs)
-            .as_vec_int()
-            .map_err(|e| Error::RegisterType {
-                reg: coeffs.slot(),
-                expected: "vec<int>",
-                got: e.actual.kind_name(),
-            })?
-            .clone();
-        if idx_vec.len() != coeff_vec.len() {
+        // Both operand vecs are read where they sit. Everything the charge
+        // is sized from is taken off them here, so the borrows end before
+        // the charge and are taken again, beside the model, after it.
+        let idx_vec = self.vec_int_operand(indices)?;
+        let coeff_vec = self.vec_int_operand(coeffs)?;
+        let n = idx_vec.len();
+        if n != coeff_vec.len() {
             return Err(Error::VecLengthMismatch {
                 what: "indices",
-                a: idx_vec.len(),
+                a: n,
                 other: "coeffs",
                 b: coeff_vec.len(),
             });
@@ -2843,29 +2906,23 @@ impl Vm {
         // other growth and every allocator operand is priced, so that the
         // reachability argument is not what the agreement rests on.
         self.charge_variable_count(pos, growth)?;
-        self.charge_equality_expansion(pos, idx_vec.len())?;
-        self.charge_steps(pos, equality_expansion_steps(widen(idx_vec.len())))?;
-        let m = self
-            .reg_mut(model)
-            .as_model_mut()
-            .map_err(|e| Error::RegisterType {
-                reg: model.slot(),
-                expected: "model",
-                got: e.actual.kind_name(),
-            })?;
+        self.charge_equality_expansion(pos, n)?;
+        self.charge_steps(pos, equality_expansion_steps(widen(n)))?;
+        let (m, [idx_vec, coeff_vec]) = self.model_beside_operands(model, [indices, coeffs])?;
         require_binary(pos, model, m)?;
         let needed = model_size(needed, pos)?;
         if needed > m.size {
             m.size = needed;
         }
-        let idx_us = indices_to_usize(&idx_vec, pos, m.size)?;
-        expand_equality(m, &idx_us, &coeff_vec, target, penalty, pos)?;
+        let idx_us = indices_to_usize(idx_vec, pos, m.size)?;
+        let terms = idx_us.iter().copied().zip(coeff_vec.iter().copied());
+        expand_equality(m, terms, target, penalty, pos)?;
         Ok(StepResult::Continue)
     }
 
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "`1 <= k <= n_i64` is checked above so the excess is in `0..n_i64`, and `bit_length` of a positive i64 is at most 63, so `num_slacks` is too. The growth itself goes through `grow_model`, which bounds `m.size + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it; `1i64 << i` is in range for `i <= 62`. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
+        reason = "`1 <= k <= n_i64` is checked above so the excess is in `0..n_i64`"
     )]
     fn exec_at_least(
         &mut self,
@@ -2875,17 +2932,10 @@ impl Vm {
     ) -> Result<StepResult, Error> {
         let penalty = self.pop(pos)?;
         let k = self.pop(pos)?;
-        let idx_vec: Vec<i64> = self
-            .reg(indices)
-            .as_vec_int()
-            .map_err(|e| Error::RegisterType {
-                reg: indices.slot(),
-                expected: "vec<int>",
-                got: e.actual.kind_name(),
-            })?
-            .clone();
-        let n = idx_vec.len();
-        // `idx_vec.len()` is bounded by isize::MAX ≤ i64::MAX on every
+        // Read in place for its length alone; the indices themselves are
+        // borrowed again, beside the model, after the charge.
+        let n = self.vec_int_operand(indices)?.len();
+        // `n` is bounded by isize::MAX ≤ i64::MAX on every
         // supported platform; try_from never fails in practice.
         let n_i64 = i64::try_from(n).unwrap_or(i64::MAX);
         if k <= 0 || k > n_i64 {
@@ -2912,38 +2962,25 @@ impl Vm {
             pos,
             equality_expansion_steps(widen(n.saturating_add(num_slacks))),
         )?;
-        let m = self
-            .reg_mut(model)
-            .as_model_mut()
-            .map_err(|e| Error::RegisterType {
-                reg: model.slot(),
-                expected: "model",
-                got: e.actual.kind_name(),
-            })?;
+        let (m, [idx_vec]) = self.model_beside_operands(model, [indices])?;
         require_binary(pos, model, m)?;
-        if num_slacks == 0 {
-            let unit_coeffs = vec![1i64; n];
-            let idx_us = indices_to_usize(&idx_vec, pos, m.size)?;
-            expand_equality(m, &idx_us, &unit_coeffs, k, penalty, pos)?;
-            return Ok(StepResult::Continue);
-        }
         let slack_start = m.size;
-        let idx_us = indices_to_usize(&idx_vec, pos, slack_start)?;
-        grow_model(m, num_slacks, pos)?;
-        let mut all_indices = idx_us;
-        let mut all_coeffs = vec![1i64; n];
-        for i in 0..num_slacks {
-            all_indices.push(slack_start + i);
-            all_coeffs.push(-(1i64 << i));
+        let idx_us = indices_to_usize(idx_vec, pos, slack_start)?;
+        if num_slacks > 0 {
+            grow_model(m, num_slacks, pos)?;
         }
-        expand_equality(m, &all_indices, &all_coeffs, k, penalty, pos)?;
+        // The unit weight is applied to each index as it is expanded, so no
+        // vec of ones is built, and the slack terms follow the indices
+        // without being appended to anything.
+        let terms = idx_us
+            .iter()
+            .copied()
+            .zip(core::iter::repeat(1i64))
+            .chain(slack_terms(slack_start, num_slacks));
+        expand_equality(m, terms, k, penalty, pos)?;
         Ok(StepResult::Continue)
     }
 
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`max_excess` comes from a checked subtraction and `bit_length` of a positive i64 is at most 63, so `num_slacks` is too. The growth itself goes through `grow_model`, which bounds `m.size + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it; `1i64 << i` is in range for `i <= 62`. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
-    )]
     fn exec_at_least_w(
         &mut self,
         pos: usize,
@@ -2953,25 +2990,10 @@ impl Vm {
     ) -> Result<StepResult, Error> {
         let penalty = self.pop(pos)?;
         let k = self.pop(pos)?;
-        let idx_vec: Vec<i64> = self
-            .reg(indices)
-            .as_vec_int()
-            .map_err(|e| Error::RegisterType {
-                reg: indices.slot(),
-                expected: "vec<int>",
-                got: e.actual.kind_name(),
-            })?
-            .clone();
-        let coeff_vec: Vec<i64> = self
-            .reg(coeffs)
-            .as_vec_int()
-            .map_err(|e| Error::RegisterType {
-                reg: coeffs.slot(),
-                expected: "vec<int>",
-                got: e.actual.kind_name(),
-            })?
-            .clone();
-        let n = idx_vec.len();
+        // Read in place, as in `exec_equality`: the length and the weight sum
+        // are taken here and the vecs are borrowed again after the charge.
+        let n = self.vec_int_operand(indices)?.len();
+        let coeff_vec = self.vec_int_operand(coeffs)?;
         if n != coeff_vec.len() {
             return Err(Error::VecLengthMismatch {
                 what: "indices",
@@ -3009,30 +3031,21 @@ impl Vm {
             pos,
             equality_expansion_steps(widen(n.saturating_add(num_slacks))),
         )?;
-        let m = self
-            .reg_mut(model)
-            .as_model_mut()
-            .map_err(|e| Error::RegisterType {
-                reg: model.slot(),
-                expected: "model",
-                got: e.actual.kind_name(),
-            })?;
+        let (m, [idx_vec, coeff_vec]) = self.model_beside_operands(model, [indices, coeffs])?;
         require_binary(pos, model, m)?;
-        if num_slacks == 0 {
-            let idx_us = indices_to_usize(&idx_vec, pos, m.size)?;
-            expand_equality(m, &idx_us, &coeff_vec, k, penalty, pos)?;
-            return Ok(StepResult::Continue);
-        }
         let slack_start = m.size;
-        let idx_us = indices_to_usize(&idx_vec, pos, slack_start)?;
-        grow_model(m, num_slacks, pos)?;
-        let mut all_indices = idx_us;
-        let mut all_coeffs = coeff_vec.clone();
-        for i in 0..num_slacks {
-            all_indices.push(slack_start + i);
-            all_coeffs.push(-(1i64 << i));
+        let idx_us = indices_to_usize(idx_vec, pos, slack_start)?;
+        if num_slacks > 0 {
+            grow_model(m, num_slacks, pos)?;
         }
-        expand_equality(m, &all_indices, &all_coeffs, k, penalty, pos)?;
+        // The weights are read from their register and the slack terms
+        // follow them; no combined coefficient vec is built.
+        let terms = idx_us
+            .iter()
+            .copied()
+            .zip(coeff_vec.iter().copied())
+            .chain(slack_terms(slack_start, num_slacks));
+        expand_equality(m, terms, k, penalty, pos)?;
         Ok(StepResult::Continue)
     }
 
@@ -3149,18 +3162,19 @@ impl Vm {
 ///   linear[idxₖ]       += P·aₖ·(aₖ - 2b)
 ///   quadratic[idxₖ,idxₘ] += 2P·aₖ·aₘ   for k < m
 ///
-/// `indices` and `coeffs` are required by the caller to have equal length;
-/// the iterator-based access here cannot panic on out-of-range indexing.
+/// `terms` yields each `(idxₖ, aₖ)` once, in order, and is walked again for
+/// the pairs, so it must be cheap to clone: the callers pass adapters over
+/// borrowed slices rather than collecting the terms into a vec, which would
+/// be heap the allocation budget never sees.
 fn expand_equality(
     model: &mut XqmxModel,
-    indices: &[usize],
-    coeffs: &[i64],
+    terms: impl Iterator<Item = (usize, i64)> + Clone,
     target: i64,
     penalty: i64,
     pos: usize,
 ) -> Result<(), Error> {
     let two_b = checked(target.checked_mul(2), pos)?;
-    for (&idx, &a_k) in indices.iter().zip(coeffs.iter()) {
+    for (idx, a_k) in terms.clone() {
         let coefficient = checked(
             a_k.checked_sub(two_b)
                 .and_then(|diff| a_k.checked_mul(diff))
@@ -3172,12 +3186,11 @@ fn expand_equality(
             .map_err(at_pos(pos))?;
     }
     let two_p = checked(penalty.checked_mul(2), pos)?;
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`k` is an `enumerate` index into `indices`, so `k + 1` is at most its length; every coefficient product is checked (`spec/xqvm/SPEC.md`'s per-step rule)"
-    )]
-    for (k, (&idx_k, &a_k)) in indices.iter().zip(coeffs.iter()).enumerate() {
-        for (&idx_m, &a_m) in indices.iter().zip(coeffs.iter()).skip(k + 1) {
+    // Each term against every later one, in order: `rest` is what follows
+    // the term just taken.
+    let mut rest = terms;
+    while let Some((idx_k, a_k)) = rest.next() {
+        for (idx_m, a_m) in rest.clone() {
             let coefficient = checked(
                 two_p
                     .checked_mul(a_k)
@@ -3190,6 +3203,23 @@ fn expand_equality(
         }
     }
     Ok(())
+}
+
+/// The slack terms `ATLEAST` and `ATLEASTW` append to their expansion:
+/// variable `slack_start + i` with coefficient `-2^i`, for `i` in
+/// `0..num_slacks`.
+///
+/// Yielded lazily after the index terms rather than pushed onto a copy of
+/// them.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "`num_slacks` is `bit_length` of a positive i64, so at most 63, and `1i64 << i` is in range for `i <= 62`. The callers grow the model through `grow_model` first, which bounds `slack_start + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
+)]
+fn slack_terms(
+    slack_start: usize,
+    num_slacks: usize,
+) -> impl Iterator<Item = (usize, i64)> + Clone {
+    (0..num_slacks).map(move |i| (slack_start + i, -(1i64 << i)))
 }
 
 /// The extents of a grid register, copied out of it.
