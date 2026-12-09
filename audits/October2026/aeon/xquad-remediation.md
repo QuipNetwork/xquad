@@ -15,7 +15,8 @@ in that repository.
 | Audited pins | `1e40da3` (xqvm 0.4.0) on `audit-october-2026`, and `a99f7d2` (xqvm 0.5.0) |
 | Remediation base | `1e40da3` on `audit-october-2026` |
 | Remediation branch | `aeon-audit-October2026-remediation` |
-| Remediation merges | !241, which brings the branch to xqvm 0.5.0 at `a99f7d2`, and !242 at head `4a31c96` |
+| Remediation merges | `a74086d` merges !241, which brings the branch to xqvm 0.5.0 at `a99f7d2`. `a331769` merges !242 at head `4a31c96` |
+| Dependency fixes in !241 | `32e048a`, `2a88f86`, `b5be9db` and `fd989a1`, cherry-picked from `7b3d277`, `5545d5d`, `d22dda3` and `c684158` on `main` and `dev` |
 | Aeon fix-review head | `4a31c96`, the same commit as the head of !242 |
 | Pin in `quip-validator` | `4a31c96` |
 
