@@ -27,7 +27,7 @@ EXCLUDE enforces that adjacent nodes do not share a color (per edge per color).
 
 Usage:
     uv run python examples/graph_coloring/runner.py --seed 42
-    uv run python examples/graph_coloring/runner.py --n 6 --colors 3 --interpreter rust
+    uv run python examples/graph_coloring/runner.py --n 6 --colors 3
 """
 
 from __future__ import annotations
@@ -39,13 +39,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from xquad.cp import Domain, Problem, Types
-from xquad.sa import DEFAULT_SOLVER, SOLVERS, build_solver
-from xquad.types import XQMX, Vec
-from xquad.vm import VM, VMBackend
+from xquad import cp, sa
+from xquad.types import XqmxModel
+from xquad.vm import VM
 
 
-def build_problem(n: int, num_colors: int, edges: list[tuple[int, int]]) -> Problem:
+def build_problem(n: int, num_colors: int, edges: list[tuple[int, int]]) -> cp.Problem:
     """Construct a Graph Coloring QUBO from one categorical variable per node.
 
     ``Domain.CATEGORICAL`` records the N x C binary grid and the one-hot row
@@ -55,16 +54,16 @@ def build_problem(n: int, num_colors: int, edges: list[tuple[int, int]]) -> Prob
     EXCLUDE per (edge, color): x[u,c] and x[v,c] cannot both be 1
       (adjacent nodes may not share a color).
     """
-    problem = Problem("GraphColoring")
+    problem = cp.Problem("GraphColoring")
 
-    num_nodes = problem.input("num_nodes", type=Types.Int)
-    num_colors_in = problem.input("num_colors", type=Types.Int)
-    num_edges = problem.input("num_edges", type=Types.Int)
-    edges_in = problem.input("edges", type=Types.Vec)
+    num_nodes = problem.input("num_nodes", type=cp.Types.Int)
+    num_colors_in = problem.input("num_colors", type=cp.Types.Int)
+    num_edges = problem.input("num_edges", type=cp.Types.Int)
+    edges_in = problem.input("edges", type=cp.Types.Vec)
 
     problem.define_model(
         size=num_nodes,
-        domain=Domain.CATEGORICAL,
+        domain=cp.Domain.CATEGORICAL,
         k=num_colors_in,
         penalty=200,
     )
@@ -79,7 +78,7 @@ def build_problem(n: int, num_colors: int, edges: list[tuple[int, int]]) -> Prob
             problem.model.apply_exclude((u, c), (v, c), 200)
 
     # Output: the color each node took, or -1 where its row stayed empty
-    colors = problem.output("colors", type=Types.Vec)
+    colors = problem.output("colors", type=cp.Types.Vec)
     with problem.range(0, num_nodes) as node:
         colors.append(problem.sample.case(node))
 
@@ -104,43 +103,39 @@ def run(
     num_colors: int,
     edges: list[tuple[int, int]],
     seed: int,
-    backend: VMBackend,
     solver_name: str,
 ) -> tuple[int, int, list[int]]:
-    """Full pipeline on the selected VM backend."""
+    """Full pipeline on the XQVM."""
     flat_edges = flatten_edges(edges)
     m = len(edges)
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([n, num_colors, m, flat_edges])
     vm.set_output_slots(1)
     vm.run(programs.encoder)
     model = vm.outputs()[0]
-    assert isinstance(model, XQMX)
+    assert isinstance(model, XqmxModel)
 
     try:
-        solver = build_solver(solver_name, seed=seed)
+        solver = sa.build_solver(solver_name, seed=seed)
         sample = solver.solve(model).sample
     except (ImportError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([n, num_colors, m, flat_edges, model, sample])
     vm.set_output_slots(2)
     vm.run(programs.verifier)
     outs = vm.outputs()
     energy, valid = outs[0], outs[1]
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([sample, n])
     vm.set_output_slots(1)
     vm.run(programs.decoder)
     colors_out = vm.outputs()[0]
-    if isinstance(colors_out, Vec):
-        colors = [colors_out.get(i) for i in range(n)]
-    else:
-        colors = list(colors_out)
+    colors = list(colors_out)
 
     return energy, valid, colors
 
@@ -151,15 +146,9 @@ def main() -> int:
     parser.add_argument("--colors", type=int, default=4, help="Number of colors (default: 4)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     parser.add_argument(
-        "--interpreter",
-        choices=("python", "rust"),
-        default="python",
-        help="XQVM interpreter to run the compiled programs on",
-    )
-    parser.add_argument(
         "--solver",
-        choices=sorted(SOLVERS),
-        default=DEFAULT_SOLVER,
+        choices=sorted(sa.SOLVERS),
+        default=sa.DEFAULT_SOLVER,
         help="XQSA solver backend to sample the model with",
     )
     parser.add_argument(
@@ -180,8 +169,7 @@ def main() -> int:
     problem = build_problem(args.n, args.colors, edges)
     programs = problem.compile()
 
-    backend = VMBackend.PYTHON if args.interpreter == "python" else VMBackend.RUST
-    energy, valid, colors = run(programs, args.n, args.colors, edges, args.seed, backend, args.solver)
+    energy, valid, colors = run(programs, args.n, args.colors, edges, args.seed, args.solver)
 
     result = {
         "_seed": args.seed,

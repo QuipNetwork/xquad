@@ -28,7 +28,7 @@ total cost sum(cost[s] * x_s).
 
 Usage:
     uv run python examples/weighted_set_cover/runner.py --seed 42
-    uv run python examples/weighted_set_cover/runner.py --num-sets 5 --interpreter rust
+    uv run python examples/weighted_set_cover/runner.py --num-sets 5
 """
 
 from __future__ import annotations
@@ -40,10 +40,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from xquad.cp import Domain, Problem, Types
-from xquad.sa import DEFAULT_SOLVER, SOLVERS, build_solver
-from xquad.types import XQMX, Vec
-from xquad.vm import VM, VMBackend
+from xquad import cp, sa
+from xquad.types import XqmxModel
+from xquad.vm import VM
 
 
 def build_problem(
@@ -53,7 +52,7 @@ def build_problem(
     caps: list[int],
     demands: list[int],
     costs: list[int],
-) -> Problem:
+) -> cp.Problem:
     """Construct a Weighted Set Cover QUBO via ATLEASTW per element.
 
     Decision variables x_s in {0,1}: x_s=1 if set s is selected.
@@ -65,16 +64,16 @@ def build_problem(
     A branch conditionally pushes (index s, capacity cap[s]) pairs into
     per-element index/coefficient vectors, building the ATLEASTW operands.
     """
-    problem = Problem("WeightedSetCover")
+    problem = cp.Problem("WeightedSetCover")
 
-    num_elements_in = problem.input("num_elements", type=Types.Int)
-    num_sets_in = problem.input("num_sets", type=Types.Int)
-    covers_in = problem.input("covers", type=Types.Vec)
-    caps_in = problem.input("caps", type=Types.Vec)
-    demands_in = problem.input("demands", type=Types.Vec)
-    costs_in = problem.input("costs", type=Types.Vec)
+    num_elements_in = problem.input("num_elements", type=cp.Types.Int)
+    num_sets_in = problem.input("num_sets", type=cp.Types.Int)
+    covers_in = problem.input("covers", type=cp.Types.Vec)
+    caps_in = problem.input("caps", type=cp.Types.Vec)
+    demands_in = problem.input("demands", type=cp.Types.Vec)
+    costs_in = problem.input("costs", type=cp.Types.Vec)
 
-    problem.define_model(size=num_sets_in, domain=Domain.BINARY)
+    problem.define_model(size=num_sets_in, domain=cp.Domain.BINARY)
 
     # Objective: minimise total cost
     with problem.range(0, num_sets_in) as s:
@@ -97,7 +96,7 @@ def build_problem(
         problem.model.apply_atleastw(elem_indices, elem_coeffs, demand_e, 200)
 
     # Output: set selection
-    selected = problem.output("selected", type=Types.Vec)
+    selected = problem.output("selected", type=cp.Types.Vec)
     with problem.range(0, num_sets_in) as s:
         selected.append(problem.sample.getline(s))
 
@@ -130,42 +129,38 @@ def run(
     demands: list[int],
     costs: list[int],
     seed: int,
-    backend: VMBackend,
     solver_name: str,
 ) -> tuple[int, int, list[int]]:
-    """Full pipeline on the selected VM backend."""
+    """Full pipeline on the XQVM."""
     flat_covers = [covers[e][s] for e in range(num_elements) for s in range(num_sets)]
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([num_elements, num_sets, flat_covers, caps, demands, costs])
     vm.set_output_slots(1)
     vm.run(programs.encoder)
     model = vm.outputs()[0]
-    assert isinstance(model, XQMX)
+    assert isinstance(model, XqmxModel)
 
     try:
-        solver = build_solver(solver_name, seed=seed)
+        solver = sa.build_solver(solver_name, seed=seed)
         sample = solver.solve(model).sample
     except (ImportError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([num_elements, num_sets, flat_covers, caps, demands, costs, model, sample])
     vm.set_output_slots(2)
     vm.run(programs.verifier)
     outs = vm.outputs()
     energy, valid = outs[0], outs[1]
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([sample, num_sets])
     vm.set_output_slots(1)
     vm.run(programs.decoder)
     sel_out = vm.outputs()[0]
-    if isinstance(sel_out, Vec):
-        selected = [sel_out.get(i) for i in range(num_sets)]
-    else:
-        selected = list(sel_out)
+    selected = list(sel_out)
 
     return energy, valid, selected
 
@@ -176,15 +171,9 @@ def main() -> int:
     parser.add_argument("--num-sets", type=int, default=5, help="Number of sets (default: 5)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     parser.add_argument(
-        "--interpreter",
-        choices=("python", "rust"),
-        default="python",
-        help="XQVM interpreter to run the compiled programs on",
-    )
-    parser.add_argument(
         "--solver",
-        choices=sorted(SOLVERS),
-        default=DEFAULT_SOLVER,
+        choices=sorted(sa.SOLVERS),
+        default=sa.DEFAULT_SOLVER,
         help="XQSA solver backend to sample the model with",
     )
     parser.add_argument(
@@ -214,9 +203,8 @@ def main() -> int:
     problem = build_problem(args.num_elements, args.num_sets, covers, caps, demands, costs)
     programs = problem.compile()
 
-    backend = VMBackend.PYTHON if args.interpreter == "python" else VMBackend.RUST
     energy, valid, selected = run(
-        programs, args.num_elements, args.num_sets, covers, caps, demands, costs, args.seed, backend, args.solver
+        programs, args.num_elements, args.num_sets, covers, caps, demands, costs, args.seed, args.solver
     )
 
     result = {

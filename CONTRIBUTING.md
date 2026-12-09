@@ -37,15 +37,22 @@ brew install vale          # macOS
 # or download the pinned release from https://github.com/errata-ai/vale/releases
 ```
 
-- Python 3.13+ and [uv](https://docs.astral.sh/uv/) -- install the Python workspace in one step:
+- Python 3.13+ and [uv](https://docs.astral.sh/uv/) 0.8.1 or later -- install the Python workspace in one step:
 
 ```sh
 make deps-py
 ```
 
-This runs `uv sync` plus `maturin develop`, giving you editable installs of
-`xqvm_py`, `xqcp`, `xqsa`, `xqffi`, and `xquad` with the `xqffi` cdylib built
-from the current Rust sources.
+This runs `uv sync`, giving you editable installs of `xqcp`, `xqsa` and
+`xquad`, and `xqffi` as a wheel built from the current Rust sources. Later
+`uv sync` and `uv run` calls rebuild it after a Rust edit, because
+`xqffi/pyproject.toml` lists its Rust inputs as uv `cache-keys`. `xqffi` is not
+editable so that its compiled extension lives in the installed wheel, where a
+cached build always carries it; an edit under `xqffi/python/` takes effect on
+the next `uv sync` or `uv run`.
+The build runs `cargo --locked` from the root `pyproject.toml`'s
+`config-settings-package`, which uv reads from 0.8.1. An older uv warns that it
+failed to parse `pyproject.toml` and builds without `--locked`.
 
 `uv sync` resolves the base dependencies only, so the optional solver backends
 are absent from a fresh workspace. Local GPU or QPU work needs the matching
@@ -61,9 +68,10 @@ re-resolved:
 - **`Cargo.lock`** -- every dependency-resolving invocation carries
   `--locked`, so cargo fails if the lockfile would have to change instead of
   quietly resolving a different dependency set. That covers the wrappers as
-  well as `cargo` itself: `cargo deny --locked check`, `maturin develop
-  --locked` (including the one in `make deps-py`, so a drifted lock fails the
-  bootstrap rather than being resolved around), the two `maturin build
+  well as `cargo` itself: `cargo deny --locked check`, the maturin
+  build `uv sync` runs for `xqffi` (the root `pyproject.toml` passes
+  `--locked` through `config-settings-package`, so a drifted lock fails
+  `make deps-py` rather than being resolved around), the two `maturin build
   --locked` calls in `scripts/python-dists.sh` that produce the wheels
   `release:pypi` uploads, and `wasm-pack test`, which forwards trailing
   options through to its `cargo build`. `cargo fmt` is excluded because it
@@ -113,14 +121,13 @@ single-language MR can run just its half:
 
 ```sh
 make preflight          # everything below, in one shot
-make preflight-rs       # fmt, taplo, clippy, rustdoc, deny, unit/integration/doc tests
-make preflight-py       # taplo, ruff format + lint, pytest, uv.lock freshness
-make preflight-parity   # opcode parity, conformance, example smoke
+make preflight-rs       # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
+make preflight-py       # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
 make preflight-docs     # generated-doc freshness, docs drift, README length, prose (needs vale)
 make preflight-policy   # changelog render, release-notes scoping, atomic spec-MR and commit-message guards
 ```
 
-`make preflight-release` (crate packaging dry-run plus the five Python
+`make preflight-release` (crate packaging dry-run plus the four Python
 distributions) needs `maturin`, `twine`, and `uv` on `PATH`, so it is kept out
 of plain `make preflight`; see [RELEASING.md](RELEASING.md).
 
@@ -189,7 +196,15 @@ Fixes #456
 
 ## Semver Compliance
 
-Public API changes must be semver-compatible. Breaking changes require a major version bump.
+Public API changes must be semver-compatible, in the sense Cargo applies: the
+leftmost non-zero field is the major. Before 1.0 that makes the **minor** the
+breaking bump -- `0.4` to `0.5` breaks, `0.4.0` to `0.4.1` must not -- and a
+patch release carries fixes and features alike. After 1.0 a breaking change
+takes the major.
+
+Which bump a change needs is also which branch it goes to: breaking work
+targets `dev`, everything else targets `main`. See
+[`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md).
 
 ## Undefined Behaviour
 
@@ -275,49 +290,57 @@ silently skipped for contributors who do not have one.
 
 ## Merge Requests
 
+- **Pick the target branch first.** There are two long-lived branches:
+  `main` takes non-breaking changes and `dev` takes breaking ones. Branch
+  from the one you will target. The default template's **Compatibility**
+  block asks which applies, and its answer has to match the target branch
+  chosen on the merge request form. A non-breaking claim needs two or
+  three lines saying what the change touched and why a consumer pinned to
+  the current minor can take it. The full model is in
+  [`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md).
 - Keep changes focused and minimal.
 - Reference any related issues in the MR description.
 - Ensure all CI pipeline stages pass. Use the checklist in the template.
+  There are two templates: `default` for ordinary work, which GitLab fills
+  in automatically, and `release` for a release merge request.
+- Merges are not squashed: every commit on your branch reaches the target
+  branch, and the release notes, as written. Keep each commit's subject
+  worth reading on its own.
 - The MR **title** must follow Conventional Commits, exactly as a commit
-  subject does -- squash-on-merge makes the title the subject of the
-  squash commit that lands on `main`. CI enforces this in `verify:policy`
-  (`scripts/check-mr-title.sh`, which reuses the same grammar as the
-  `commit-msg` hook). GitLab's three draft prefixes
-  (`[Draft]`, `Draft:`, `(Draft)`) are stripped before the check, so a
-  draft MR is not failed for being a draft. Nothing else is stripped --
+  subject does. It is checked twice: by the title pattern on the merge
+  request form, and in `verify:policy` by `scripts/check-mr-title.sh`,
+  which reuses the same grammar as the `commit-msg` hook and also
+  enforces the 72-character limit the form cannot. GitLab's three draft
+  prefixes (`[Draft]`, `Draft:`, `(Draft)`) are accepted by both, so a
+  draft MR is not failed for being a draft. Nothing else is --
   `WIP:` has not been a draft marker since GitLab 14.0 and is judged as
   ordinary title text.
 
   GitLab starts pipelines on push, not on title edits, so a title changed
-  after your last push is not rechecked. Retitle before pushing rather
-  than after. A title that slips through that way is caught after the
-  merge instead: `verify:policy` on `main` finds an empty commit range
-  and checks what the push landed there, which for a merge is the
-  squash commit carrying the title
-  (`scripts/check-commit-messages.sh`, "Landed mode"). That is
-  detection only -- the subject is on `main` by then, and a subject
-  that failed the grammar has already been dropped from the release
-  notes.
+  after your last push is not rechecked by CI. Retitle before pushing
+  rather than after. Because merges are not squashed, the title does not
+  become a commit subject -- it lands inside the merge commit's message,
+  below a GitLab-generated `merge: branch ...` subject -- so a title that
+  slips through costs consistency, not a release-notes entry.
 
   To try a title before pushing:
   `bash scripts/check-mr-title.sh 'feat(xqvm): add an opcode'`
 
 ### Atomic Spec-MR Rule
 
-Any MR that changes VM semantics must touch **all four** of these layers in the same MR:
+Any MR that changes VM semantics must touch **all three** of these layers in the same MR:
 
-1. `spec/xqvm/SPEC.md` -- the normative specification
-2. `xqvm/src/**/*.rs` -- the Rust production implementation
-3. `xqvm_py/{executor,opcodes,xqmx,state,vector,tracer,errors}.py` -- the Python reference implementation
-4. `conformance/vectors/**` or `conformance/opcodes.yaml` -- cross-impl parity coverage
+1. `spec/xqvm/*.md` -- the normative specification
+2. `xqvm/src/**/*.rs` -- the implementation
+3. `xqvm/tests/vectors/**` or `xqvm/opcodes.yaml` -- the specification vectors and opcode table
 
-CI enforces this via `verify:policy` (`scripts/check-atomic-spec-mr.sh`). MRs touching 0 or all 4 layers pass; partial changes fail.
+CI enforces this via `verify:policy` (`scripts/check-atomic-spec-mr.sh`). MRs touching 0 or all 3 layers pass; partial changes fail.
 
-**Exemptions:** For deliberately one-sided changes (e.g. aligning one impl to existing behaviour), add an `Atomic-Spec-Exempt:` trailer to a commit message. It goes in the message's last paragraph at column 0, beside the sign-off, with the whole reason and the ticket on that one line. git reads trailers out of the last paragraph only, and a wrapped reason is silently truncated, so the guard rejects either rather than bypassing on a trailer nobody can read:
+**Exemptions:** For deliberately one-sided changes (e.g. a spec clarification of behaviour the VM already has), add an `Atomic-Spec-Exempt:` trailer to a commit message. It goes in the message's last paragraph at column 0, beside the sign-off, with the whole reason and the ticket on that one line. git reads trailers out of the last paragraph only, and a wrapped reason is silently truncated, so the guard rejects either rather than bypassing on a trailer nobody can read:
 
 ```
 Fixes QUI-453
-Atomic-Spec-Exempt: QUI-453 one-sided Python fix, no semantics change
+Atomic-Spec-Exempt: QUI-453 spec clarification, no semantics change
 Signed-off-by: You <you@example.com>
 ```
 

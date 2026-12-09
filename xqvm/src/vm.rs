@@ -41,7 +41,7 @@
 #[cfg(not(feature = "std"))]
 use alloc::{format, vec, vec::Vec};
 
-use crate::bytecode::{Instruction, InstructionStream, Program, Register};
+use crate::bytecode::{Cursor, Instruction, Program, Register};
 use crate::opcodes;
 
 use crate::error::Error;
@@ -50,7 +50,7 @@ use crate::metering::{
     COEFF_WRITE_STEPS, ELEMENT_COPY_STEPS, GRID_CELL_STEPS, SAMPLE_COPY_STEPS,
     equality_expansion_steps, model_eval_steps, value_copy_steps, widen,
 };
-use crate::model::{Domain, XqmxModel, XqmxSample};
+use crate::model::{Domain, ModelFault, XqmxModel, XqmxSample, grid_fits};
 use crate::tracer::{NoopTracer, StepState, Tracer};
 use crate::value::{RegVal, XqmxGridRefMut};
 
@@ -120,7 +120,7 @@ pub(crate) enum StepResult {
     Seek(usize),
     /// Stop execution.
     Halt,
-    /// Push a new loop frame; the run loop sets `body_start` to `stream.pos()`.
+    /// Push a new loop frame; the run loop sets `body_start` to `cursor.pos()`.
     StartLoop { kind: LoopKind },
     /// Skip the loop body: scan forward to the matching NEXT without pushing a frame.
     SkipLoop,
@@ -252,6 +252,21 @@ fn sign_extend_be(bytes: &[u8]) -> i64 {
     (v << shift) >> shift
 }
 
+/// Bit length of a positive `i64`: the number of bits needed to write it in
+/// binary, at most 63. Callers check `value > 0` first; a negative value
+/// would report 64.
+#[expect(
+    clippy::manual_bit_width,
+    reason = "`u64::bit_width` is stable only from Rust 1.99, and xqffi is built from source by pip on macOS and Windows (README.md), so the VM keeps to APIs a pre-1.99 toolchain has"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "`leading_zeros()` returns at most `i64::BITS`, so the subtraction stays in 0..=64"
+)]
+const fn bit_length(value: i64) -> u32 {
+    i64::BITS - value.leading_zeros()
+}
+
 // ---------------------------------------------------------------------------
 // VM struct
 // ---------------------------------------------------------------------------
@@ -259,9 +274,9 @@ fn sign_extend_be(bytes: &[u8]) -> i64 {
 /// Default step limit to guard against infinite loops.
 ///
 /// Public because it is the number every host that does not choose its own
-/// has to agree on, and there are four such hosts: `xqcli run`'s
-/// `--step-limit` default, `xquad`'s Python VM wrapper, the conformance
-/// harness's per-vector default, and this crate. Each used to restate the
+/// has to agree on, and there are four such hosts: `xquad vm run`'s
+/// `--step-limit` default, `xquad.vm.VM`, the specification vectors'
+/// per-vector default, and this crate. Each used to restate the
 /// literal with a comment claiming to match this constant, and nothing
 /// enforced the claim.
 pub const DEFAULT_STEP_LIMIT: u64 = 10_000_000;
@@ -274,9 +289,9 @@ pub const DEFAULT_STEP_LIMIT: u64 = 10_000_000;
 /// untrusted bytecode -- the Substrate pallet above all -- should set a much
 /// smaller budget with [`Vm::set_memory_limit`].
 ///
-/// Public for the same reason [`DEFAULT_STEP_LIMIT`] is: `xqcli run`, the
-/// conformance harness and `xqvm_py` all carry this budget's default, and
-/// each restating the literal is how the two halves of a limit drift apart.
+/// Public for the same reason [`DEFAULT_STEP_LIMIT`] is: `xquad vm run`, the
+/// bindings and the vector runner all carry this budget's default, and each
+/// restating the literal is how two halves of a limit drift apart.
 pub const DEFAULT_MEMORY_LIMIT: u64 = 1 << 30;
 
 /// Largest `size` an allocator may be given.
@@ -299,9 +314,9 @@ pub const DEFAULT_MEMORY_LIMIT: u64 = 1 << 30;
 /// `InvalidAllocation` on a chain node and a successful allocation on the
 /// 64-bit machine beside it, which is the divergence this closes.
 ///
-/// It is public because `xqvm_py` carries the same limit and `spec/xqvm`
-/// states it normatively: as with [`DEFAULT_MEMORY_LIMIT`], each restating of
-/// the literal is how the halves of a limit drift apart.
+/// It is public for the embedder and because `spec/xqvm` states it
+/// normatively: as with [`DEFAULT_MEMORY_LIMIT`], each restating of the
+/// literal is how the halves of a limit drift apart.
 pub const MAX_ALLOCATION_SIZE: i64 = u32::MAX as i64;
 
 /// Bytes charged per XQMX variable.
@@ -333,7 +348,7 @@ const VEC_ELEMENT_BYTES: u64 = 2 * size_of::<i64>() as u64;
 /// The charge schedule is normative and target-independent, so it may not be
 /// derived from the executing target's pointer width: the derivation gave 32
 /// on a 64-bit host and 24 on wasm32, which is the runtime the pallet executes
-/// in, while `xqvm_py/executor.py` and the published documentation both state
+/// in, while `spec/xqvm/SPEC.md` and the published documentation both state
 /// 32. That made the deployed VM enforce a schedule nothing in this repository
 /// reproduced.
 const LINEAR_ENTRY_BYTES: u64 = 32;
@@ -361,10 +376,12 @@ fn equality_expansion_bytes(n: u64) -> u64 {
 
 /// Bytes one whole [`XqmxModel`] costs to duplicate.
 ///
-/// Priced at exactly what the allocator and the coefficient writes charged
-/// to build it: the declared size at [`VARIABLE_BYTES`] plus one entry per
-/// live coefficient. Measuring the copy the same way the original was
-/// measured is what keeps a copy from being cheaper than the thing it copies.
+/// Priced the way the allocator and the coefficient writes charged to build
+/// it: the declared size at [`VARIABLE_BYTES`] plus one entry per non-zero
+/// coefficient. A write that left a coefficient at zero removed its entry,
+/// so the copy does not count it (`spec/xqvm/SPEC.md`, `xqmx`). Measuring the
+/// copy the same way the original was measured is what keeps a copy from
+/// being cheaper than the thing it copies.
 fn model_bytes(m: &XqmxModel) -> u64 {
     let size = u64::try_from(m.size).unwrap_or(u64::MAX);
     let linear = u64::try_from(m.linear_len()).unwrap_or(u64::MAX);
@@ -517,6 +534,11 @@ impl Vm {
     ///
     /// Only safe where the caller controls the program or can abandon the
     /// thread. A program that never halts will not return.
+    ///
+    /// Equivalent to `set_step_limit(u64::MAX)`. The step counter is a
+    /// `u64`, so a run whose count would pass `u64::MAX` still fails with
+    /// [`Error::StepLimitExceeded`](crate::Error::StepLimitExceeded) rather
+    /// than reporting a clamped count.
     pub fn set_unlimited_steps(&mut self) -> &mut Self {
         self.step_limit = u64::MAX;
         self
@@ -635,9 +657,8 @@ impl Vm {
     /// [`set_memory_limit`]) are settings rather than run state and survive.
     ///
     /// Clearing the outputs and the calldata is the point. Leaving them
-    /// standing meant a reused VM answered with the previous run's outputs:
-    /// the Rust backend returned `[42]` where the Python one returned `[]`
-    /// for the same reuse. A host that resets and runs again must call
+    /// standing meant a reused VM answered with the previous run's outputs,
+    /// returning `[42]` where a fresh VM returns `[]`. A host that resets and runs again must call
     /// [`set_calldata`] and [`set_output_slots`] again too, exactly as it
     /// does after [`Vm::new`].
     ///
@@ -708,7 +729,7 @@ impl Vm {
     where
         T::Error: core::fmt::Display,
     {
-        let mut stream = InstructionStream::from_program(program);
+        let mut cursor = Cursor::new(program.code());
         let table = program.jump_table();
         self.steps = 0;
         self.instructions = 0;
@@ -717,12 +738,12 @@ impl Vm {
         // Probe for the next instruction before charging: the limit bounds
         // instructions executed, so a program that ends -- HALT or end of
         // stream -- having executed exactly `step_limit` instructions
-        // succeeds, and `steps()` never counts the probe. This is the Python
-        // VM's loop shape (`while pc < len`).
-        while let Some(item) = stream.next_instruction() {
+        // succeeds, and `steps()` never counts the probe: the loop shape is
+        // `while pc < len`.
+        while let Some(item) = cursor.next_instruction() {
             self.charge_steps_base()?;
             self.instructions += 1;
-            let (pos, _label, instr) = item.map_err(Error::from)?;
+            let (pos, instr) = item.map_err(Error::from)?;
 
             let result = if T::ENABLED {
                 // Snapshot read registers before dispatch.
@@ -780,16 +801,16 @@ impl Vm {
                 StepResult::Halt => break,
                 StepResult::Jump(label) => {
                     let target = table.get(label).ok_or(Error::InvalidLabel { pos, label })?;
-                    stream.seek(target).map_err(Error::from)?;
+                    cursor.seek(target).map_err(Error::from)?;
                 }
                 StepResult::Seek(target) => {
-                    stream.seek(target).map_err(Error::from)?;
+                    cursor.seek(target).map_err(Error::from)?;
                 }
                 StepResult::StartLoop { kind } => {
                     if self.loop_stack.len() >= Self::LOOP_LIMIT {
                         return Err(Error::LoopStackOverflow { pos });
                     }
-                    let body_start = stream.pos();
+                    let body_start = cursor.pos();
                     self.loop_stack.push(LoopFrame { kind, body_start });
                 }
                 #[expect(
@@ -807,11 +828,11 @@ impl Vm {
                     // in `instructions()` (QUI-1056).
                     let mut depth: u32 = 1;
                     loop {
-                        let Some(item) = stream.next_instruction() else {
+                        let Some(item) = cursor.next_instruction() else {
                             return Err(Error::UnmatchedLoop { pos });
                         };
                         self.charge_steps_base()?;
-                        let (_scan_pos, _label, scan_instr) = item.map_err(Error::from)?;
+                        let (_scan_pos, scan_instr) = item.map_err(Error::from)?;
                         match scan_instr {
                             Instruction::Range {} | Instruction::Iter { .. } => depth += 1,
                             Instruction::Next {} => {
@@ -836,7 +857,7 @@ impl Vm {
 macro_rules! impl_dispatch {
     (
         $( ($code:literal, $variant:ident, $mnem:literal, $doc:literal,
-            $_delta:expr, {$($field:ident: $ftype:ty),*}) ),*
+            $_stack:expr, {$($field:ident: $ftype:ty),*}) ),*
         $(,)?
     ) => {
         impl Vm {
@@ -907,18 +928,25 @@ impl Vm {
         self.charge_steps_at(None, metering::BASE_STEPS)
     }
 
+    /// The accumulation is exact, for the reason [`charge`](Self::charge)
+    /// gives: a saturating total is admitted at `step_limit = u64::MAX`, so
+    /// the budget would stop binding at its own ceiling. A count that does
+    /// not fit a `u64` exceeds every `u64` limit, so overflow is
+    /// [`Error::StepLimitExceeded`] and `steps()` never reports a clamped
+    /// value (`spec/xqvm/METERING.md`'s The Step Counter).
     fn charge_steps_at(&mut self, pos: Option<usize>, units: u64) -> Result<(), Error> {
-        let total = self.steps.saturating_add(units);
-        if total > self.step_limit {
-            return Err(Error::StepLimitExceeded {
+        match self.steps.checked_add(units) {
+            Some(total) if total <= self.step_limit => {
+                self.steps = total;
+                Ok(())
+            }
+            _ => Err(Error::StepLimitExceeded {
                 pos,
                 requested: units,
                 used: self.steps,
                 limit: self.step_limit,
-            });
+            }),
         }
-        self.steps = total;
-        Ok(())
     }
 
     /// Charge `bytes` against the allocation budget.
@@ -935,12 +963,7 @@ impl Vm {
     /// the budget stops binding at its own ceiling. A cost that does not fit
     /// a `u64` exceeds every `u64` budget by definition, so overflow is
     /// [`Error::MemoryLimitExceeded`] and there is no second answer to pick.
-    ///
-    /// The step budget in [`Vm::charge_steps_at`] deliberately does *not*
-    /// match: it saturates, and `xqvm_py._charge_steps` clamps to mirror it,
-    /// because a step count is observable through conformance in a way a
-    /// byte count is not. Changing that is a specification decision rather
-    /// than a bug fix, so the two budgets differ here on purpose.
+    /// The step budget in [`Vm::charge_steps_at`] follows the same rule.
     fn charge(&mut self, pos: usize, bytes: u64) -> Result<(), Error> {
         let Some(total) = self.memory_used.checked_add(bytes) else {
             return Err(Error::MemoryLimitExceeded {
@@ -977,7 +1000,7 @@ impl Vm {
     /// u64::MAX` is affordable -- the budget would stop binding exactly
     /// where the request is largest. The true cost exceeds every `u64`
     /// budget, so the refusal is forced rather than chosen, and it is the
-    /// answer `xqvm_py` already gives from unbounded integers.
+    /// answer an implementation with unbounded integers gives too.
     fn charge_variable_count(&mut self, pos: usize, count: u64) -> Result<(), Error> {
         match count.checked_mul(VARIABLE_BYTES) {
             Some(bytes) => self.charge(pos, bytes),
@@ -1009,11 +1032,9 @@ impl Vm {
     /// it certain to refuse first, which is every limit below
     /// `2^32 * VARIABLE_BYTES` (32 GiB). Above that a size past a 32-bit
     /// target's address space was charged successfully and then decided by
-    /// the narrowing: `InvalidAllocation` on wasm32, a sparse model on a
-    /// 64-bit host, and a sparse model again in `xqvm_py`, whose integers
-    /// are unbounded and which therefore has no narrowing at all. The
-    /// [`MAX_ALLOCATION_SIZE`] range check closes that at every budget, and
-    /// closes it to `InvalidAllocation` on all three.
+    /// the narrowing: `InvalidAllocation` on wasm32 and a sparse model on a
+    /// 64-bit host. The [`MAX_ALLOCATION_SIZE`] range check closes that at
+    /// every budget, and closes it to `InvalidAllocation` on both.
     ///
     /// It sits after the charge rather than before it so that no program
     /// which runs today changes its fault identity: under any ordinary
@@ -1101,11 +1122,10 @@ impl Vm {
     /// discriminate the register kind without also borrowing its contents.
     ///
     /// An unset register raises [`Error::UnsetRegister`] rather than
-    /// [`Error::RegisterType`]. The two are distinct fault identities --
-    /// `UnsetRegister` is what `xqvm_py`'s `RegisterNotFound` maps onto and
-    /// `RegisterType` is what its `TypeMismatch` maps onto -- so folding
-    /// "never written" into the type arm makes an unset register a
-    /// `TypeMismatch` here and an `UnsetRegister` there. `LOAD` and `OUTPUT`
+    /// [`Error::RegisterType`]. The two are distinct fault identities in
+    /// `spec/xqvm/SPEC.md`'s Faults table -- `UnsetRegister` for a register
+    /// never written, `TypeMismatch` for one holding the wrong kind -- so
+    /// folding "never written" into the type arm reports the wrong one. `LOAD` and `OUTPUT`
     /// already discriminate the two; this is the helper that did not.
     fn require_vec(&self, pos: usize, r: Register) -> Result<(), Error> {
         match self.reg(r) {
@@ -1340,9 +1360,9 @@ impl Vm {
         // overflow rule over every i64 operation the VM performs on a
         // program's behalf, and loop control is not carved out of it. Wrapping
         // made `PUSH 2^63-2 / PUSH 3 / RANGE / LIDX r0 / NEXT / HALT` run one
-        // iteration here and three on xqvm_py, with different register
-        // contents and different step counts -- and step count is metering on
-        // a chain that prices per step.
+        // iteration where exact integer arithmetic runs three, with
+        // different register contents and different step counts -- and step
+        // count is metering on a chain that prices per step.
         let end = start
             .checked_add(count)
             .ok_or(Error::ArithmeticOverflow { pos: Some(pos) })?;
@@ -1624,8 +1644,8 @@ impl Vm {
         // as many words that an instruction may raise `MemoryLimitExceeded`
         // for work it would never have done "because ... the index it was
         // given is out of range". Validating first made a near-exhausted
-        // budget plus an out-of-range slot raise `OutputIndex` here and
-        // `MemoryLimitExceeded` on xqvm_py. `regval_bytes` of an unset
+        // budget plus an out-of-range slot raise `OutputIndex` where the spec
+        // requires `MemoryLimitExceeded`. `regval_bytes` of an unset
         // register is 0, so an unset register still charges nothing and
         // still faults.
         let bytes = regval_bytes(self.reg(reg));
@@ -1799,15 +1819,7 @@ impl Vm {
 
     fn exec_bit_len(&mut self, pos: usize) -> Result<StepResult, Error> {
         let a = self.pop(pos)?;
-        let result = if a > 0 {
-            #[expect(
-                clippy::arithmetic_side_effects,
-                reason = "`leading_zeros()` returns at most `i64::BITS`, so the bit-length subtraction stays in 0..=64"
-            )]
-            i64::from(i64::BITS - a.leading_zeros())
-        } else {
-            0
-        };
+        let result = if a > 0 { i64::from(bit_length(a)) } else { 0 };
         self.push_stack(result, pos)?;
         Ok(StepResult::Continue)
     }
@@ -2132,7 +2144,7 @@ impl Vm {
 
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "NOT COVERED BY THE SPEC: `spec/xqvm/SPEC.md`'s overflow rule reaches the index sequence SLACK appends (which is checked), but nothing normative permits the `power = power.wrapping_mul(2)` that drives these two loops; recorded here pending normative text. The behaviour is correct and verified equivalent to xqvm_py across the whole domain: `power > 0` consumes the wrap to i64::MIN, so Rust runs `i64::BITS - capacity.leading_zeros()` iterations where Python runs `capacity.bit_length()`, equal for every positive i64. `capacity.leading_zeros() <= i64::BITS` bounds the charge, and `i` is bounded by the same 63 iterations"
+        reason = "`spec/xqvm/SPEC.md`'s overflow rule states that SLACK computes its powers of two only up to the largest one not exceeding `capacity`, so none of these operations overflows for a positive i64 `capacity` (pinned by the `slack_max_capacity` vector). `power > 0` consumes the final `wrapping_mul` to i64::MIN, so the loops run `bit_length(capacity)` times, at most 63; that bounds the charge and `i`"
     )]
     fn exec_slack(
         &mut self,
@@ -2150,8 +2162,8 @@ impl Vm {
         // `INPUT r0 / INPUT r1 / PUSH 0 / PUSH 0 / SLACK r0 r1` is
         // verifier-clean and reaches here with two ints. Returning on
         // `capacity <= 0` before touching either register discarded the
-        // effect and halted Ok where xqvm_py faulted. Same rule, and same
-        // reason, as `ITER`'s register-read-before-skip.
+        // effect and halted Ok where the spec requires a fault. Same rule,
+        // and same reason, as `ITER`'s register-read-before-skip.
         //
         // Resolving both up front also fixes the order within the non-empty
         // path: the second register used to be discriminated only after the
@@ -2164,7 +2176,7 @@ impl Vm {
         }
         // Both loops below run once per set bit position in `capacity`, so at
         // most 63 iterations each; charge for the entries they will append.
-        let entries = u64::from(i64::BITS - capacity.leading_zeros());
+        let entries = u64::from(bit_length(capacity));
         self.charge(pos, entries.saturating_mul(2 * VEC_ELEMENT_BYTES))?;
         self.charge_steps(
             pos,
@@ -2186,8 +2198,8 @@ impl Vm {
                 // so `start_index + i` leaves the range for any start within
                 // 63 of `i64::MAX`. `VECI r0 / VECI r1 / PUSH 2^63-1 /
                 // PUSH 3 / SLACK r0, r1` charged 64 bytes and passed at any
-                // default while iteration 2 panicked under `ci-test`, wrapped
-                // under `release`, and stored 2^63 on xqvm_py.
+                // default while iteration 2 panicked under `ci-test` and
+                // wrapped under `release`.
                 vec.push(
                     start_index
                         .checked_add(i)
@@ -2229,21 +2241,8 @@ impl Vm {
     fn exec_idx_triu(&mut self, pos: usize) -> Result<StepResult, Error> {
         let j = self.pop(pos)?;
         let i = self.pop(pos)?;
-        // The pair is unordered: `spec/xqvm/ISA.md` requires the operands to
-        // be swapped when i > j, so (i, j) and (j, i) address the same cell.
-        let (i, j) = if i > j { (j, i) } else { (i, j) };
-        // Upper-triangular index for (i, j) with i <= j:
-        // index = j*(j-1)/2 + i
-        //
-        // j*(j-1) is a product of consecutive integers, so it is non-negative
-        // and even for every operand, negative ones included. Truncating and
-        // flooring division therefore agree here and cannot diverge.
-        let idx = j
-            .checked_sub(1)
-            .and_then(|jm1| j.checked_mul(jm1))
-            .and_then(|product| product.checked_div(2))
-            .and_then(|half| half.checked_add(i))
-            .ok_or(Error::ArithmeticOverflow { pos: Some(pos) })?;
+        let idx =
+            crate::model::triu_index(i, j).ok_or(Error::ArithmeticOverflow { pos: Some(pos) })?;
         self.push_stack(idx, pos)?;
         Ok(StepResult::Continue)
     }
@@ -2368,7 +2367,8 @@ impl Vm {
             })?;
         let usize_i = bounded_index(pos, i, m.size)?;
         let usize_j = bounded_index(pos, j, m.size)?;
-        m.add_quad(usize_i, usize_j, delta).map_err(at_pos(pos))?;
+        m.checked_add_quad(usize_i, usize_j, delta)
+            .map_err(at_pos(pos))?;
         Ok(StepResult::Continue)
     }
 
@@ -2404,23 +2404,20 @@ impl Vm {
         // ATLEASTW and REDUCE append slack and auxiliary variables past the
         // grid. They only ever grow `size` and nothing shrinks it, so a grid
         // that fits when RESIZE runs still fits afterwards.
-        if usize_rows
-            .checked_mul(usize_cols)
-            .is_none_or(|cells| cells > grid.size())
-        {
+        if !grid_fits(usize_rows, usize_cols, grid.size()) {
             return Err(Error::InvalidGridDimensions { pos, rows, cols });
         }
         grid.set_grid(usize_rows, usize_cols);
         Ok(StepResult::Continue)
     }
 
-    /// Validate `reg` as a grid and copy out `(rows, cols, size)`, ending the
+    /// Validate `reg` as a grid and copy out its [`GridShape`], ending the
     /// borrow on `self` so the caller can charge the step budget before it
     /// scans. `ROWSUM`, `COLSUM`, `ROWFIND` and `COLFIND` all walk an extent
     /// the program chose, so the charge has to land between the validation
     /// and the walk (QUI-1056), and the borrow checker will not let a live
     /// `XqmxGridRef` span it.
-    fn grid_dims(&self, reg: Register) -> Result<(usize, usize, usize), Error> {
+    fn grid_shape(&self, reg: Register) -> Result<GridShape, Error> {
         let grid = self
             .reg(reg)
             .as_xqmx_grid()
@@ -2429,197 +2426,84 @@ impl Vm {
                 expected: "model|sample",
                 got: e.actual.kind_name(),
             })?;
-        Ok((grid.rows(), grid.cols(), grid.size()))
+        Ok(GridShape {
+            rows: grid.rows(),
+            cols: grid.cols(),
+            size: grid.size(),
+        })
     }
 
-    /// Re-acquire a grid that [`Vm::grid_dims`] has already validated in this
+    /// Re-acquire a grid that [`Vm::grid_shape`] has already validated in this
     /// same dispatch. Nothing between the two can change the register.
     fn grid_checked(&self, reg: Register) -> crate::value::XqmxGridRef<'_> {
         self.reg(reg)
             .as_xqmx_grid()
-            .unwrap_or_else(|_| unreachable!("register type checked by grid_dims"))
+            .unwrap_or_else(|_| unreachable!("register type checked by grid_shape"))
     }
 
-    /// Validate a grid-addressed opcode's row operand and return it as a
-    /// `usize` line number. See [`Vm::grid_axis_index`] for the checks.
-    fn grid_row_index(
-        pos: usize,
-        rows: usize,
-        cols: usize,
-        size: usize,
-        index: i64,
-    ) -> Result<usize, Error> {
-        Self::grid_axis_index(pos, rows, cols, size, index, rows)
-    }
-
-    /// Validate a grid-addressed opcode's column operand and return it as a
-    /// `usize` line number. See [`Vm::grid_axis_index`] for the checks.
-    fn grid_col_index(
-        pos: usize,
-        rows: usize,
-        cols: usize,
-        size: usize,
-        index: i64,
-    ) -> Result<usize, Error> {
-        Self::grid_axis_index(pos, rows, cols, size, index, cols)
-    }
-
-    /// Validate a grid-addressed opcode's operands and return `index` as a
-    /// `usize` line number along axis `extent`.
-    ///
-    /// Call [`Vm::grid_row_index`] or [`Vm::grid_col_index`] rather than this
-    /// directly. `extent` has to agree with the axis `index` names, and as a
-    /// bare parameter it is a duplicate of `rows` or `cols` that the caller
-    /// restates -- so passing `cols` where `rows` belongs is a mistake this
-    /// signature cannot see and a square grid cannot detect. The two wrappers
-    /// pick it, which makes the swap unrepresentable at the six call sites.
-    ///
-    /// Three things are required. The register must carry non-zero grid
-    /// extents; their product must be addressable *and* within the register's
-    /// declared `size`; and `index` must lie in `[0, extent)`. An ungridded or
-    /// unaddressable grid raises `InvalidGridDimensions` -- the same identity
-    /// ONEHOTR/ONEHOTC raise without a grid -- and an out-of-range index
-    /// raises `IndexOutOfBounds`, so an absent row is an error rather than a
-    /// silent sum of zeroes (`xqvm_py` has always raised here).
-    ///
-    /// The `rows * cols` arm is unreachable from bytecode once `RESIZE`
-    /// enforces the identical `rows * cols <= size` rule, but it is *not*
-    /// dead: a host can install a register directly through
-    /// [`Vm::set_register`] or [`Vm::set_calldata`], and `xqffi` exposes both
-    /// extents to Python unvalidated (QUI-1164 tracks the boundary itself and
-    /// owns the decision on whether this arm eventually goes). It is what
-    /// keeps the flat-index arithmetic below every caller addressing declared
-    /// variables. For the four read-only handlers an unchecked `usize_row *
-    /// cols` would otherwise panic under `ci-test` and wrap under `release`;
-    /// for the two ONEHOT handlers, which write, an index past `size` would
-    /// create coefficients on variables the model never declared, because
-    /// `XqmxModel::add_linear` and `add_quad` grow a sparse map with no bound
-    /// of their own.
-    fn grid_axis_index(
-        pos: usize,
-        rows: usize,
-        cols: usize,
-        size: usize,
-        index: i64,
-        extent: usize,
-    ) -> Result<usize, Error> {
-        if rows == 0 || cols == 0 || rows.checked_mul(cols).is_none_or(|cells| cells > size) {
-            return Err(Error::InvalidGridDimensions {
-                pos,
-                rows: i64::try_from(rows).unwrap_or(i64::MAX),
-                cols: i64::try_from(cols).unwrap_or(i64::MAX),
-            });
-        }
-        usize::try_from(index)
-            .ok()
-            .filter(|&i| i < extent)
-            .ok_or(Error::IndexOutOfBounds {
-                pos,
-                index,
-                len: extent,
-            })
-    }
-
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`grid_row_index` has already proved `rows * cols` fits usize and is within `size`, and `usize_row < rows`, so `row_start + col` addresses a declared variable (`spec/xqvm/ISA.md`'s XQMX Grid precondition)"
-    )]
     fn exec_row_find(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let value = self.pop(pos)?;
         let row = self.pop(pos)?;
-        let (rows, cols, size) = self.grid_dims(reg)?;
-        let usize_row = Self::grid_row_index(pos, rows, cols, size, row)?;
+        let line = self.grid_shape(reg)?.row(pos, row)?;
         // The scan below is O(cols) sparse lookups and `cols` is
         // program-controlled, so charge for the whole row before walking it
         // (QUI-1056). Charged after the index check so an out-of-range row
         // faults for the same reason it did before metering existed.
-        self.charge_steps(pos, widen(cols).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
         let grid = self.grid_checked(reg);
-        // grid_row_index guarantees rows*cols fits usize and is within size,
-        // and that usize_row is in range, so row addressing cannot overflow.
-        let row_start = usize_row * cols;
-        // cols ≤ i64::MAX (validated via exec_resize); try_from never fails.
-        let result = (0..cols)
-            .find(|&col| grid.linear(row_start + col) == value)
-            .map_or(-1, |c| i64::try_from(c).unwrap_or(-1));
+        // The position along the row is the column. It is below `cols`,
+        // which RESIZE took from an i64, so try_from never fails.
+        let result = line
+            .cells()
+            .position(|cell| grid.linear(cell) == value)
+            .map_or(-1, |col| i64::try_from(col).unwrap_or(-1));
         self.push_stack(result, pos)?;
         Ok(StepResult::Continue)
     }
 
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`grid_col_index` has already proved `rows * cols` fits usize and is within `size`, and `usize_col < cols`, so `row * cols + usize_col` addresses a declared variable (`spec/xqvm/ISA.md`'s XQMX Grid precondition)"
-    )]
     fn exec_col_find(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let value = self.pop(pos)?;
         let col = self.pop(pos)?;
-        let (rows, cols, size) = self.grid_dims(reg)?;
-        let usize_col = Self::grid_col_index(pos, rows, cols, size, col)?;
+        let line = self.grid_shape(reg)?.column(pos, col)?;
         // O(rows) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(rows).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
         let grid = self.grid_checked(reg);
-        // rows ≤ i64::MAX (validated via exec_resize); try_from never fails.
-        let result = (0..rows)
-            .find(|&row| grid.linear(row * cols + usize_col) == value)
-            .map_or(-1, |r| i64::try_from(r).unwrap_or(-1));
+        // The position down the column is the row, below `rows`; see ROWFIND.
+        let result = line
+            .cells()
+            .position(|cell| grid.linear(cell) == value)
+            .map_or(-1, |row| i64::try_from(row).unwrap_or(-1));
         self.push_stack(result, pos)?;
         Ok(StepResult::Continue)
     }
 
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`grid_row_index` has already proved `rows * cols` fits usize and is within `size`, and `usize_row < rows`, so `row_start + c` addresses a declared variable (`spec/xqvm/ISA.md`'s XQMX Grid precondition); the i64 fold over the coefficients is checked"
-    )]
     fn exec_row_sum(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let row = self.pop(pos)?;
-        let (rows, cols, size) = self.grid_dims(reg)?;
-        let usize_row = Self::grid_row_index(pos, rows, cols, size, row)?;
+        let line = self.grid_shape(reg)?.row(pos, row)?;
         // O(cols) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(cols).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
         let grid = self.grid_checked(reg);
-        // grid_row_index guarantees rows*cols fits usize and is within size,
-        // and that usize_row is in range, so row addressing cannot overflow.
-        let row_start = usize_row * cols;
-        // A reduction over coefficients is checked per partial sum
-        // (spec/xqvm/SPEC.md overflow rule): wrapping here was observable.
-        let sum = (0..cols).try_fold(0i64, |acc, c| {
-            acc.checked_add(grid.linear(row_start + c))
-                .ok_or(Error::ArithmeticOverflow { pos: Some(pos) })
-        })?;
+        let sum = sum_line(&grid, line, pos)?;
         self.push_stack(sum, pos)?;
         Ok(StepResult::Continue)
     }
 
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`grid_col_index` has already proved `rows * cols` fits usize and is within `size`, and `usize_col < cols`, so `r * cols + usize_col` addresses a declared variable (`spec/xqvm/ISA.md`'s XQMX Grid precondition); the i64 fold over the coefficients is checked"
-    )]
     fn exec_col_sum(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let col = self.pop(pos)?;
-        let (rows, cols, size) = self.grid_dims(reg)?;
-        let usize_col = Self::grid_col_index(pos, rows, cols, size, col)?;
+        let line = self.grid_shape(reg)?.column(pos, col)?;
         // O(rows) sparse lookups over a program-controlled extent; charged
         // before the walk, after the index check. See ROWFIND.
-        self.charge_steps(pos, widen(rows).saturating_mul(GRID_CELL_STEPS))?;
+        self.charge_steps(pos, widen(line.len).saturating_mul(GRID_CELL_STEPS))?;
         let grid = self.grid_checked(reg);
-        // Checked like ROWSUM: partial sums are normative, and
-        // grid_col_index keeps the column addressing in range.
-        let sum = (0..rows).try_fold(0i64, |acc, r| {
-            acc.checked_add(grid.linear(r * cols + usize_col))
-                .ok_or(Error::ArithmeticOverflow { pos: Some(pos) })
-        })?;
+        let sum = sum_line(&grid, line, pos)?;
         self.push_stack(sum, pos)?;
         Ok(StepResult::Continue)
     }
 
     // -- Constraints --
 
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`grid_row_index` has already proved `rows * cols` fits usize and is within `m.size`, and `usize_row < m.rows`, so `row_start + c` and the pair addressing reach declared variables (`spec/xqvm/ISA.md`'s XQMX Grid precondition). `ci + 1` is bounded by `m.cols`, a live extent RESIZE keeps within `size`"
-    )]
     fn exec_one_hot_r(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let penalty = self.pop(pos)?;
         let row = self.pop(pos)?;
@@ -2643,40 +2527,18 @@ impl Vm {
                 got: e.actual.kind_name(),
             })?;
         // Both halves of `spec/xqvm/ISA.md`'s grid precondition, on the same
-        // helper the read-only grid opcodes use. A model with no grid has no
+        // check the read-only grid opcodes use. A model with no grid has no
         // row to constrain, and a row outside `[0, rows)` names variables the
         // program never declared: writing either one leaves the constraint
         // absent from -- or misplaced in -- a model that then solves cleanly
         // and answers wrongly. `usize::try_from(row)` alone accepted any
         // positive row, and `usize_row * m.cols` was the multiply that turned
         // `row = 2^62` on a 1x4 grid into a one-hot constraint on row 0.
-        let usize_row = Self::grid_row_index(pos, m.rows, m.cols, m.size, row)?;
-        // grid_row_index guarantees rows*cols fits usize and is within size,
-        // and that usize_row is in range, so row addressing cannot overflow
-        // and every index below names a variable the model declared.
-        let row_start = usize_row * m.cols;
-        // H = penalty * (sum(x_i) - 1)^2
-        // Linear: -penalty per variable in row
-        // Quadratic: 2*penalty per pair in row
-        let neg_penalty = checked(penalty.checked_neg(), pos)?;
-        let two_penalty = checked(penalty.checked_mul(2), pos)?;
-        for c in 0..m.cols {
-            m.add_linear(row_start + c, neg_penalty)
-                .map_err(at_pos(pos))?;
-        }
-        for ci in 0..m.cols {
-            for cj in (ci + 1)..m.cols {
-                m.add_quad(row_start + ci, row_start + cj, two_penalty)
-                    .map_err(at_pos(pos))?;
-            }
-        }
+        let line = GridShape::of_model(m).row(pos, row)?;
+        add_one_hot(m, line, penalty, pos)?;
         Ok(StepResult::Continue)
     }
 
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "`grid_col_index` has already proved `rows * cols` fits usize and is within `m.size`, and `col_idx < m.cols`, so `ri * m.cols + col_idx` and the pair addressing reach declared variables (`spec/xqvm/ISA.md`'s XQMX Grid precondition). `ri + 1` is bounded by `m.rows`, a live extent RESIZE keeps within `size`"
-    )]
     fn exec_one_hot_c(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         let penalty = self.pop(pos)?;
         let col = self.pop(pos)?;
@@ -2697,25 +2559,11 @@ impl Vm {
             })?;
         // The grid precondition, as in `exec_one_hot_r`. A column outside
         // `[0, cols)` cannot wrap the way a row can -- nothing multiplies by
-        // it -- but `ri * m.cols + col_idx` still lands outside the addressed
-        // column, aliasing another column's variables or variables past
-        // `size`, so the same helper rejects it.
-        let col_idx = Self::grid_col_index(pos, m.rows, m.cols, m.size, col)?;
-        // H = penalty * (sum(x_{r,col}) - 1)^2 over all rows.
-        // Linear: -penalty per variable in column.
-        // Quadratic: 2*penalty per pair in column.
-        let neg_penalty = checked(penalty.checked_neg(), pos)?;
-        let two_penalty = checked(penalty.checked_mul(2), pos)?;
-        for ri in 0..m.rows {
-            m.add_linear(ri * m.cols + col_idx, neg_penalty)
-                .map_err(at_pos(pos))?;
-        }
-        for ri in 0..m.rows {
-            for rj in (ri + 1)..m.rows {
-                m.add_quad(ri * m.cols + col_idx, rj * m.cols + col_idx, two_penalty)
-                    .map_err(at_pos(pos))?;
-            }
-        }
+        // it -- but its cells would still land outside the addressed column,
+        // aliasing another column's variables or variables past `size`, so
+        // the same check rejects it.
+        let line = GridShape::of_model(m).column(pos, col)?;
+        add_one_hot(m, line, penalty, pos)?;
         Ok(StepResult::Continue)
     }
 
@@ -2737,7 +2585,8 @@ impl Vm {
         // Penalise x_i * x_j = 1 (mutual exclusion).
         let i_idx = bounded_index(pos, i, m.size)?;
         let j_idx = bounded_index(pos, j, m.size)?;
-        m.add_quad(i_idx, j_idx, penalty).map_err(at_pos(pos))?;
+        m.checked_add_quad(i_idx, j_idx, penalty)
+            .map_err(at_pos(pos))?;
         Ok(StepResult::Continue)
     }
 
@@ -2760,8 +2609,9 @@ impl Vm {
         let i_idx = bounded_index(pos, i, m.size)?;
         let j_idx = bounded_index(pos, j, m.size)?;
         let neg_penalty = checked(penalty.checked_neg(), pos)?;
-        m.add_linear(i_idx, penalty).map_err(at_pos(pos))?;
-        m.add_quad(i_idx, j_idx, neg_penalty).map_err(at_pos(pos))?;
+        m.checked_add_linear(i_idx, penalty).map_err(at_pos(pos))?;
+        m.checked_add_quad(i_idx, j_idx, neg_penalty)
+            .map_err(at_pos(pos))?;
         Ok(StepResult::Continue)
     }
 
@@ -2817,8 +2667,8 @@ impl Vm {
         // decide the fault: on wasm32 an index past a 32-bit width failed
         // `usize::try_from`, collapsed `needed` to zero and charged
         // nothing, leaving `indices_to_usize` below to raise
-        // `IndexOutOfBounds`, while a 64-bit host and `xqvm_py` charged the
-        // full growth and raised `MemoryLimitExceeded`. That split was
+        // `IndexOutOfBounds`, while a 64-bit host charged the full growth
+        // and raised `MemoryLimitExceeded`. That split was
         // reachable at the default budget, not only above the 32 GiB one
         // `allocation_size` needs, and wasm32 is where the pallet runs.
         //
@@ -2828,13 +2678,13 @@ impl Vm {
         //
         // `max_idx + 1` overflows only at `i64::MAX`, and that one index
         // clamps up rather than down. Clamping it to zero, as this did,
-        // charged nothing and fell through to `IndexOutOfBounds` while
-        // `xqvm_py` computed `2^63` from unbounded integers and raised
-        // `MemoryLimitExceeded` -- the same divergence the narrowing above
-        // caused, on one index value, at the shipped default budget.
-        // `i64::MAX` is one variable short of Python's `2^63`, which the
-        // charge cannot see: both exceed every `u64` budget by more than a
-        // factor of four, so both are refused for the same reason.
+        // charged nothing and fell through to `IndexOutOfBounds` where the
+        // exact growth, `2^63` variables, raises `MemoryLimitExceeded` --
+        // the same divergence the narrowing above caused, on one index
+        // value, at the shipped default budget. `i64::MAX` is one variable
+        // short of the exact `2^63`, which the charge cannot see: both
+        // exceed every `u64` budget by more than a factor of four, so both
+        // are refused for the same reason.
         let needed = idx_vec
             .iter()
             .max()
@@ -2873,7 +2723,7 @@ impl Vm {
 
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "`1 <= k <= n_i64` is checked above so the excess is in `0..n_i64`, and `leading_zeros()` returns at most `i64::BITS` so `num_slacks` is at most 63. The growth itself goes through `grow_model`, which bounds `m.size + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it; `1i64 << i` is in range for `i <= 62`. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
+        reason = "`1 <= k <= n_i64` is checked above so the excess is in `0..n_i64`, and `bit_length` of a positive i64 is at most 63, so `num_slacks` is too. The growth itself goes through `grow_model`, which bounds `m.size + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it; `1i64 << i` is in range for `i <= 62`. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
     )]
     fn exec_at_least(
         &mut self,
@@ -2904,13 +2754,13 @@ impl Vm {
             });
         }
         let max_excess = n_i64 - k;
-        // `max_excess > 0` implies `leading_zeros` operates on a positive i64,
-        // so the bit-length fits in u32; widening u32 → usize is lossless on
-        // every supported target.
+        // `max_excess > 0` is the positive input `bit_length` requires;
+        // widening its u32 result to usize is lossless on every supported
+        // target.
         let num_slacks = if max_excess <= 0 {
             0
         } else {
-            (i64::BITS - max_excess.leading_zeros()) as usize
+            bit_length(max_excess) as usize
         };
         // The slack variables grow the model, and the expansion is quadratic
         // in the total term count. Charge for both before either happens.
@@ -2949,7 +2799,7 @@ impl Vm {
 
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "`max_excess` comes from a checked subtraction so `leading_zeros()` returns at most `i64::BITS` and `num_slacks` is at most 63. The growth itself goes through `grow_model`, which bounds `m.size + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it; `1i64 << i` is in range for `i <= 62`. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
+        reason = "`max_excess` comes from a checked subtraction and `bit_length` of a positive i64 is at most 63, so `num_slacks` is too. The growth itself goes through `grow_model`, which bounds `m.size + num_slacks` by `MAX_ALLOCATION_SIZE` on every target and so bounds `slack_start + i` with it; `1i64 << i` is in range for `i <= 62`. The allocation budget is deliberately not the justification -- it bounds the model in bytes, not in the target's `usize` (QUI-1315)"
     )]
     fn exec_at_least_w(
         &mut self,
@@ -3004,11 +2854,11 @@ impl Vm {
         let max_excess = weight_sum
             .checked_sub(k)
             .ok_or(Error::ArithmeticOverflow { pos: Some(pos) })?;
-        // See `exec_at_least` for the `leading_zeros` widening argument.
+        // See `exec_at_least` for the `bit_length` widening argument.
         let num_slacks = if max_excess <= 0 {
             0
         } else {
-            (i64::BITS - max_excess.leading_zeros()) as usize
+            bit_length(max_excess) as usize
         };
         self.charge_variables(pos, num_slacks)?;
         self.charge_equality_expansion(pos, n.saturating_add(num_slacks))?;
@@ -3106,8 +2956,7 @@ impl Vm {
         // model walk for one step (QUI-1056).
         // The model register is checked before the sample register, in
         // operand order, so that a program holding the wrong type in both
-        // sees the same error here as it does from the Python VM. The order
-        // is normative -- see `spec/xqvm/METERING.md` (Conformance).
+        // sees the model register's error. The order is normative -- see `spec/xqvm/METERING.md` (Conformance).
         let terms = match self.reg(model) {
             RegVal::Model(m) => m.linear_len().saturating_add(m.quadratic_len()),
             other => {
@@ -3136,7 +2985,7 @@ impl Vm {
         let RegVal::Model(m) = self.reg(model) else {
             unreachable!("model register type checked above")
         };
-        let energy = m.energy(&sample_values).map_err(at_pos(pos))?;
+        let energy = m.checked_energy(&sample_values).map_err(at_pos(pos))?;
         self.push_stack(energy, pos)?;
         Ok(StepResult::Continue)
     }
@@ -3170,7 +3019,9 @@ fn expand_equality(
                 .and_then(|scaled| penalty.checked_mul(scaled)),
             pos,
         )?;
-        model.add_linear(idx, coefficient).map_err(at_pos(pos))?;
+        model
+            .checked_add_linear(idx, coefficient)
+            .map_err(at_pos(pos))?;
     }
     let two_p = checked(penalty.checked_mul(2), pos)?;
     #[expect(
@@ -3186,7 +3037,170 @@ fn expand_equality(
                 pos,
             )?;
             model
-                .add_quad(idx_k, idx_m, coefficient)
+                .checked_add_quad(idx_k, idx_m, coefficient)
+                .map_err(at_pos(pos))?;
+        }
+    }
+    Ok(())
+}
+
+/// The extents of a grid register, copied out of it.
+///
+/// Named fields rather than a tuple: `rows` and `cols` are both `usize`, and a
+/// positional pair is an argument order a caller can transpose without the
+/// compiler noticing. A grid opcode turns its operand into a [`GridLine`]
+/// through [`GridShape::row`] or [`GridShape::column`] and addresses cells
+/// only through that line.
+#[derive(Clone, Copy)]
+struct GridShape {
+    rows: usize,
+    cols: usize,
+    size: usize,
+}
+
+impl GridShape {
+    fn of_model(m: &XqmxModel) -> Self {
+        Self {
+            rows: m.rows,
+            cols: m.cols,
+            size: m.size,
+        }
+    }
+
+    /// Row `index`: `cols` cells, adjacent in the flat variable order.
+    ///
+    /// # Errors
+    /// See [`GridShape::line_index`].
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "`line_index` proved `rows * cols` fits usize and `row < rows`, so `row * cols < rows * cols`"
+    )]
+    fn row(self, pos: usize, index: i64) -> Result<GridLine, Error> {
+        let row = self.line_index(pos, index, self.rows)?;
+        Ok(GridLine {
+            start: row * self.cols,
+            stride: 1,
+            len: self.cols,
+        })
+    }
+
+    /// Column `index`: `rows` cells, `cols` apart in the flat variable order.
+    ///
+    /// # Errors
+    /// See [`GridShape::line_index`].
+    fn column(self, pos: usize, index: i64) -> Result<GridLine, Error> {
+        let col = self.line_index(pos, index, self.cols)?;
+        Ok(GridLine {
+            start: col,
+            stride: self.cols,
+            len: self.rows,
+        })
+    }
+
+    /// Check the grid, then `index` against the `count` lines on its axis.
+    ///
+    /// Only [`GridShape::row`] and [`GridShape::column`] call this, each with
+    /// its own axis's count directly above the addressing that count
+    /// governs. That pairing is the point: the line count an index is checked
+    /// against and the stride its cells are addressed with are chosen in one
+    /// place, so no handler can check a row and address a column.
+    ///
+    /// Three things are required. The register must carry non-zero grid
+    /// extents; their product must be addressable *and* within the register's
+    /// declared `size`; and `index` must lie in `[0, count)`. An ungridded or
+    /// unaddressable grid raises `InvalidGridDimensions` -- the same identity
+    /// ONEHOTR/ONEHOTC raise without a grid -- and an out-of-range index
+    /// raises `IndexOutOfBounds`, so an absent row is an error rather than a
+    /// silent sum of zeroes.
+    ///
+    /// The grid check is [`grid_fits`], the rule `RESIZE` enforces, so no
+    /// bytecode path reaches its failure arm. It stays as defence in depth,
+    /// decided under QUI-1164: `xqffi` now rejects an unfit grid when Python
+    /// constructs a model or sample, but `rows` and `cols` are public fields,
+    /// so a Rust embedder can still install one through [`Vm::set_register`]
+    /// or [`Vm::set_calldata`]. The check is what keeps [`GridLine::cells`]
+    /// addressing declared variables. For the four read-only handlers an
+    /// unchecked address would otherwise panic under `ci-test` and wrap under
+    /// `release`; for the two ONEHOT handlers, which write, an index past
+    /// `size` would create coefficients on variables the model never
+    /// declared, because `XqmxModel::checked_add_linear` and
+    /// `checked_add_quad` grow a sparse map with no bound of their own.
+    fn line_index(self, pos: usize, index: i64, count: usize) -> Result<usize, Error> {
+        if !grid_fits(self.rows, self.cols, self.size) {
+            return Err(Error::InvalidGridDimensions {
+                pos,
+                rows: i64::try_from(self.rows).unwrap_or(i64::MAX),
+                cols: i64::try_from(self.cols).unwrap_or(i64::MAX),
+            });
+        }
+        usize::try_from(index)
+            .ok()
+            .filter(|&i| i < count)
+            .ok_or(Error::IndexOutOfBounds {
+                pos,
+                index,
+                len: count,
+            })
+    }
+}
+
+/// One validated row or column of a grid, as the flat indices of its cells.
+///
+/// Built only by [`GridShape::row`] and [`GridShape::column`], after the grid
+/// and the line index have both been checked, so every cell it yields is a
+/// variable the register declared (`spec/xqvm/ISA.md`'s XQMX Grid
+/// precondition). `len` is the number of cells, which is what a scan charges
+/// for.
+#[derive(Clone, Copy)]
+struct GridLine {
+    start: usize,
+    stride: usize,
+    len: usize,
+}
+
+impl GridLine {
+    /// The line's cells in order: along a row, or down a column.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the constructors proved `rows * cols <= size` fits usize; the last cell is `row * cols + (cols - 1)` or `col + (rows - 1) * cols`, both below `rows * cols`"
+    )]
+    fn cells(self) -> impl Iterator<Item = usize> + Clone {
+        let Self { start, stride, len } = self;
+        (0..len).map(move |k| start + k * stride)
+    }
+}
+
+/// Sum a grid line's coefficients for ROWSUM and COLSUM.
+///
+/// A reduction over coefficients is checked per partial sum
+/// (`spec/xqvm/SPEC.md` overflow rule): wrapping here was observable.
+fn sum_line(
+    grid: &crate::value::XqmxGridRef<'_>,
+    line: GridLine,
+    pos: usize,
+) -> Result<i64, Error> {
+    line.cells().try_fold(0i64, |acc, cell| {
+        acc.checked_add(grid.linear(cell))
+            .ok_or(Error::ArithmeticOverflow { pos: Some(pos) })
+    })
+}
+
+/// Expand `penalty * (sum(x) - 1)^2` over one grid line for ONEHOTR and
+/// ONEHOTC: `-penalty` on every cell and `2 * penalty` on every pair.
+///
+/// Both scale factors are computed before any term is written, so an
+/// overflowing penalty leaves the model untouched.
+fn add_one_hot(m: &mut XqmxModel, line: GridLine, penalty: i64, pos: usize) -> Result<(), Error> {
+    let neg_penalty = checked(penalty.checked_neg(), pos)?;
+    let two_penalty = checked(penalty.checked_mul(2), pos)?;
+    for cell in line.cells() {
+        m.checked_add_linear(cell, neg_penalty)
+            .map_err(at_pos(pos))?;
+    }
+    let mut rest = line.cells();
+    while let Some(first) = rest.next() {
+        for second in rest.clone() {
+            m.checked_add_quad(first, second, two_penalty)
                 .map_err(at_pos(pos))?;
         }
     }
@@ -3198,16 +3212,14 @@ fn checked(value: Option<i64>, pos: usize) -> Result<i64, Error> {
     value.ok_or(Error::ArithmeticOverflow { pos: Some(pos) })
 }
 
-/// Attach an instruction position to an overflow raised by the model layer.
+/// Place a model-layer fault at the instruction that raised it.
 ///
 /// Model mutations and reductions carry no program counter of their own, so
-/// they raise with `pos: None`; the handler that called them knows the byte
-/// offset the diagnostic needs to point at.
-fn at_pos(pos: usize) -> impl Fn(Error) -> Error {
-    move |err| match err {
-        Error::ArithmeticOverflow { pos: None } => Error::ArithmeticOverflow { pos: Some(pos) },
-        other => other,
-    }
+/// they return a [`ModelFault`]; the handler that called them knows the byte
+/// offset the diagnostic needs to point at. Because `ModelFault` has no
+/// conversion into [`Error`], a handler that skips this does not compile.
+fn at_pos(pos: usize) -> impl Fn(ModelFault) -> Error {
+    move |fault| fault.at(pos)
 }
 
 /// Range-check a model size against [`MAX_ALLOCATION_SIZE`] and narrow it.
@@ -3292,10 +3304,16 @@ fn expand_reduce(
     let three_p = checked(p_aux.checked_mul(3), pos)?;
     let w = model.size;
     grow_model(model, 1, pos)?;
-    model.add_quad(var_a, var_b, p_aux).map_err(at_pos(pos))?;
-    model.add_quad(var_a, w, minus_two_p).map_err(at_pos(pos))?;
-    model.add_quad(var_b, w, minus_two_p).map_err(at_pos(pos))?;
-    model.add_linear(w, three_p).map_err(at_pos(pos))?;
+    model
+        .checked_add_quad(var_a, var_b, p_aux)
+        .map_err(at_pos(pos))?;
+    model
+        .checked_add_quad(var_a, w, minus_two_p)
+        .map_err(at_pos(pos))?;
+    model
+        .checked_add_quad(var_b, w, minus_two_p)
+        .map_err(at_pos(pos))?;
+    model.checked_add_linear(w, three_p).map_err(at_pos(pos))?;
     Ok(w)
 }
 
@@ -3422,8 +3440,8 @@ mod tests {
         let s0 = tracer.steps.first().expect("step 0");
         assert_eq!(s0.step, 1);
         assert_eq!(s0.stack, &[3]);
-        assert!(s0.read_regs.is_empty());
-        assert!(s0.written_regs.is_empty());
+        assert_eq!(s0.read_regs, []);
+        assert_eq!(s0.written_regs, []);
 
         // Step 2: PUSH 4 -> stack=[3, 4], no regs
         let s1 = tracer.steps.get(1).expect("step 1");
@@ -3436,7 +3454,7 @@ mod tests {
         // Step 4: STOW r0 -> stack=[], writes r0=7
         let s3 = tracer.steps.get(3).expect("step 3");
         assert_eq!(s3.stack, &[] as &[i64]);
-        assert!(s3.read_regs.is_empty());
+        assert_eq!(s3.read_regs, []);
         assert_eq!(s3.written_regs.len(), 1);
         assert_eq!(s3.written_regs.first(), Some(&(0, RegVal::Int(7))));
 
@@ -3748,14 +3766,13 @@ mod tests {
     }
 
     /// The quadratic trio requires a model: a sample carries no quadratic
-    /// storage. `xqvm_py` accepted the write until QUI-1160 and grew a map
-    /// its own accessors never read back.
+    /// storage (QUI-1160).
     ///
     /// The budget half is the QUI-1178 failure class: if the charge ran
     /// before the register was discriminated *and* were sized from the
     /// sample's real extent, a tight budget would turn this into
-    /// `MemoryLimitExceeded` on one implementation only. `charge_coefficient`
-    /// is model-gated on both, so the identity must survive a budget with no
+    /// `MemoryLimitExceeded` instead of `TypeMismatch`. `charge_coefficient`
+    /// is model-gated, so the identity must survive a budget with no
     /// headroom past the `BSMX` allocation itself.
     #[test]
     fn quadratic_opcodes_reject_a_sample_at_any_budget() {
@@ -3787,6 +3804,169 @@ mod tests {
                     ),
                     "{op} at budget {budget}: expected RegisterType model/sample, got {err:?}"
                 );
+            }
+        }
+    }
+
+    /// A charge that lands exactly on `u64::MAX` is admitted at the largest
+    /// limit, and the next one, which would carry the counter past it, is
+    /// refused rather than clamped (QUI-1342). No program can reach the
+    /// ceiling in a test's lifetime, so the counter is set directly.
+    #[test]
+    fn step_counter_refuses_rather_than_saturates_at_its_ceiling() {
+        let mut vm = Vm::new();
+        let _ = vm.set_unlimited_steps();
+        vm.steps = u64::MAX - 1;
+
+        let err = vm.charge_steps(7, 2).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::StepLimitExceeded {
+                    pos: Some(7),
+                    requested: 2,
+                    used,
+                    limit: u64::MAX,
+                } if used == u64::MAX - 1
+            ),
+            "expected StepLimitExceeded at the counter's ceiling, got {err:?}"
+        );
+        assert_eq!(vm.steps(), u64::MAX - 1, "a refused charge must not land");
+
+        vm.charge_steps(7, 1)
+            .expect("a charge onto u64::MAX fits the counter");
+        assert_eq!(vm.steps(), u64::MAX);
+
+        let err = vm.charge_steps_base().unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::StepLimitExceeded {
+                    pos: None,
+                    used: u64::MAX,
+                    limit: u64::MAX,
+                    ..
+                }
+            ),
+            "expected the base charge to be refused at u64::MAX, got {err:?}"
+        );
+        assert_eq!(vm.steps(), u64::MAX);
+    }
+
+    /// The largest charge a cost formula can produce is `u64::MAX` (every
+    /// formula saturates). It is affordable from an empty counter and from
+    /// no other state, so one base step before it is enough to be refused.
+    #[test]
+    fn a_saturated_charge_is_refused_once_any_step_is_spent() {
+        let mut vm = Vm::new();
+        let _ = vm.set_unlimited_steps();
+        vm.charge_steps(0, u64::MAX)
+            .expect("u64::MAX fits an empty counter");
+        assert_eq!(vm.steps(), u64::MAX);
+
+        let mut vm = Vm::new();
+        let _ = vm.set_unlimited_steps();
+        vm.charge_steps_base().expect("one base step fits");
+        assert!(matches!(
+            vm.charge_steps(0, u64::MAX),
+            Err(Error::StepLimitExceeded { used: 1, .. })
+        ));
+        assert_eq!(vm.steps(), 1);
+    }
+
+    mod grid_lines {
+        use super::Vec;
+        use crate::error::Error;
+        use crate::vm::GridShape;
+
+        /// A 2x3 grid, deliberately non-square: an index checked against the
+        /// wrong axis, or cells addressed with the wrong stride, gives a
+        /// different answer here and the same one on a square grid.
+        const SHAPE: GridShape = GridShape {
+            rows: 2,
+            cols: 3,
+            size: 6,
+        };
+
+        #[test]
+        fn a_row_runs_along_adjacent_cells() {
+            let cells: Vec<usize> = SHAPE.row(0, 1).expect("row 1").cells().collect();
+            assert_eq!(cells, [3, 4, 5]);
+        }
+
+        #[test]
+        fn a_column_runs_down_one_cell_per_row() {
+            let cells: Vec<usize> = SHAPE.column(0, 2).expect("column 2").cells().collect();
+            assert_eq!(cells, [2, 5]);
+        }
+
+        #[test]
+        fn a_row_index_is_checked_against_the_row_count() {
+            // Row 2 is inside the column count, so it passes if checked
+            // against the wrong axis.
+            let err = SHAPE.row(7, 2).map(|_| ()).expect_err("row 2 of 2");
+            assert!(
+                matches!(
+                    err,
+                    Error::IndexOutOfBounds {
+                        pos: 7,
+                        index: 2,
+                        len: 2
+                    }
+                ),
+                "got {err:?}"
+            );
+        }
+
+        #[test]
+        fn a_column_index_is_checked_against_the_column_count() {
+            assert!(SHAPE.column(0, 2).is_ok());
+            let err = SHAPE.column(7, 3).map(|_| ()).expect_err("column 3 of 3");
+            assert!(
+                matches!(
+                    err,
+                    Error::IndexOutOfBounds {
+                        pos: 7,
+                        index: 3,
+                        len: 3
+                    }
+                ),
+                "got {err:?}"
+            );
+        }
+
+        #[test]
+        fn a_negative_index_is_out_of_bounds() {
+            let err = SHAPE.row(0, -1).map(|_| ()).expect_err("row -1");
+            assert!(
+                matches!(err, Error::IndexOutOfBounds { index: -1, .. }),
+                "got {err:?}"
+            );
+        }
+
+        #[test]
+        fn an_unfit_grid_is_rejected_before_the_index() {
+            // Ungridded, and a grid larger than the register, both raise the
+            // grid error even for an index that would be in range.
+            for shape in [
+                GridShape {
+                    rows: 0,
+                    cols: 0,
+                    size: 6,
+                },
+                GridShape {
+                    rows: 1 << 62,
+                    cols: 8,
+                    size: 6,
+                },
+            ] {
+                for line in [shape.row(3, 0), shape.column(3, 0)] {
+                    let err = line.map(|_| ()).expect_err("unfit grid");
+                    assert!(
+                        matches!(err, Error::InvalidGridDimensions { pos: 3, .. }),
+                        "got {err:?}"
+                    );
+                }
             }
         }
     }

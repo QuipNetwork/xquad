@@ -15,14 +15,18 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::BTreeSet;
+
 use crate::bytecode::codec;
-use crate::{Instruction, InstructionBuilder, Program, Register};
+use crate::{Instruction, InstructionBuilder, InstructionStream, JumpTable, Program, Register};
 
 use super::error::VerifierError;
 use super::jump_target::JumpTargetPhase;
 use super::loop_nesting::LoopNestingPhase;
 use super::phase::{Phase, Verifier};
 use super::register_type::RegisterTypePhase;
+use super::scan;
+use super::scan::stream_err;
 use super::stack_depth::StackDepthPhase;
 use super::structural::StructuralPhase;
 use super::verify;
@@ -823,12 +827,238 @@ fn stack_effect_underflow_on_pop_empty() {
 
 #[test]
 fn stack_effect_underflow_on_binary_op() {
-    // ADD on an empty stack: delta = -1, depth = 0 → depth + delta < 0 → underflow.
-    // Note: the conservative scan uses net delta, so ADD with depth=1 (one item) would
-    // not be caught here -- that is a documented limitation of the linear scan.
+    // ADD on an empty stack pops two values that are not there.
     let code = bytes(&[Instruction::Add {}, Instruction::Halt {}]);
     let err = StackDepthPhase.run(&Program::new(code)).unwrap_err();
     assert_eq!(err.variant_name(), "StackUnderflow");
+}
+
+#[test]
+fn stack_effect_underflow_on_binary_op_with_one_operand() {
+    // ADD pops two before pushing one; a single value is not enough, even
+    // though the block's net depth never goes negative (+1, then -1).
+    let code = bytes(&[
+        Instruction::Push1 { val: [1] },
+        Instruction::Add {},
+        Instruction::Halt {},
+    ]);
+    let err = StackDepthPhase.run(&Program::new(code)).unwrap_err();
+    assert_eq!(err.variant_name(), "StackUnderflow");
+}
+
+#[test]
+fn stack_effect_underflow_on_swap_with_one_value() {
+    // SWAP pops two and pushes two: net zero, but it needs two values.
+    let code = bytes(&[
+        Instruction::Push1 { val: [1] },
+        Instruction::Swap {},
+        Instruction::Halt {},
+    ]);
+    let program = Program::new(code);
+    let err = StackDepthPhase.run(&program).unwrap_err();
+    assert_eq!(err.variant_name(), "StackUnderflow");
+    // The full pipeline, which the CLI and the chain run, rejects it too.
+    assert!(matches!(
+        verify(&program),
+        Err(VerifierError::StackUnderflow { .. })
+    ));
+}
+
+#[test]
+fn stack_effect_underflow_on_copy_of_empty_stack() {
+    // COPY pops one and pushes two: net +1, but it needs a value to copy.
+    let code = bytes(&[Instruction::Copy {}, Instruction::Halt {}]);
+    let err = StackDepthPhase.run(&Program::new(code)).unwrap_err();
+    assert_eq!(err.variant_name(), "StackUnderflow");
+}
+
+#[test]
+fn stack_effect_underflow_on_idxgrid_with_two_operands() {
+    // The example spec/xqvm/VERIFIER.md uses: IDXGRID pops three.
+    let code = bytes(&[
+        Instruction::Push1 { val: [1] },
+        Instruction::Push1 { val: [2] },
+        Instruction::IdxGrid {},
+        Instruction::Halt {},
+    ]);
+    let err = StackDepthPhase.run(&Program::new(code)).unwrap_err();
+    assert_eq!(err.variant_name(), "StackUnderflow");
+}
+
+#[test]
+fn stack_effect_underflow_after_sclr_counts_pops() {
+    // After SCLR the depth is absolute: PUSH 1 / SWAP underflows there too.
+    let code = bytes(&[
+        Instruction::Sclr {},
+        Instruction::Push1 { val: [1] },
+        Instruction::Swap {},
+        Instruction::Halt {},
+    ]);
+    let err = StackDepthPhase.run(&Program::new(code)).unwrap_err();
+    assert_eq!(err.variant_name(), "StackUnderflow");
+}
+
+#[test]
+fn a_second_sclr_does_not_erase_an_underflow_after_the_first() {
+    // Both programs fault at run time on the instruction between the two
+    // SCLRs; the second SCLR resets the depth but not that fault.
+    let programs: [&[Instruction]; 2] = [
+        &[
+            Instruction::Sclr {},
+            Instruction::Push1 { val: [1] },
+            Instruction::Swap {},
+            Instruction::Sclr {},
+            Instruction::Halt {},
+        ],
+        &[
+            Instruction::Sclr {},
+            Instruction::Pop {},
+            Instruction::Sclr {},
+            Instruction::Halt {},
+        ],
+    ];
+    for program in programs {
+        let err = StackDepthPhase
+            .run(&Program::new(bytes(program)))
+            .unwrap_err();
+        assert_eq!(err.variant_name(), "StackUnderflow", "{program:?}");
+    }
+}
+
+#[test]
+fn stack_effect_underflow_on_a_path_through_a_join() {
+    // Both arms leave depth 1 at the join, where SWAP needs 2.
+    let mut b = InstructionBuilder::new();
+    let join = b.label();
+    let _ = b.emit_push(1);
+    let _ = b.emit_push(0);
+    let _ = b.emit_jump_if(join);
+    let _ = b.place(join).unwrap();
+    let _ = b.emit(Instruction::Swap {});
+    let _ = b.emit_halt();
+    let program = b.build().unwrap();
+    let err = StackDepthPhase.run(&program).unwrap_err();
+    assert_eq!(err.variant_name(), "StackUnderflow");
+}
+
+/// Every opcode in the table, zero-initialised, for the table-driven test
+/// below.
+macro_rules! all_default_instructions {
+    (
+        $( ($code:literal, $variant:ident, $mnem:literal, $doc:literal, $_stack:expr,
+            {$($fname:ident: $fty:ty),* $(,)?}) ),*
+        $(,)?
+    ) => {
+        [ $( Instruction::$variant { $($fname: <$fty as Default>::default(),)* } ),* ]
+    };
+}
+
+/// Every opcode that pops is rejected one value short of its pop count and
+/// accepted at exactly it, whatever it pushes. Control-flow openers and
+/// conditional jumps are left out: their programs need a matching `NEXT`
+/// or `TARGET`, and the plain pop-only case is already covered above.
+///
+/// The verifier reads its pop counts from the opcode table, and the build
+/// checks the table against `opcodes.yaml`, so neither check reaches what
+/// the VM actually pops. Each program is therefore also run: one short, the
+/// VM must underflow (an overstated count would make the verifier reject
+/// valid programs); at exactly the count it must not (an understated one
+/// would make it accept programs that fault on every run). The VM pops
+/// before it resolves a register, so the underflow comes first even where
+/// the zeroed operands would fault later. Where the exact run completes,
+/// the stack it leaves is the push count. An opcode that pops nothing is
+/// run on an empty stack for the same push-count check: a push count that
+/// is too high would let the verifier accept a later pop that underflows.
+#[test]
+fn every_popping_opcode_needs_its_full_pop_count() {
+    let with = |instr: Instruction, values: u8| {
+        let mut instrs: Vec<Instruction> = (0..values)
+            .map(|_| Instruction::Push1 { val: [1] })
+            .collect();
+        instrs.extend([instr, Instruction::Halt {}]);
+        Program::new(bytes(&instrs))
+    };
+    let mut pop_and_push = Vec::new();
+    let mut pushes_only = Vec::new();
+    for instr in crate::opcodes!(all_default_instructions) {
+        let crate::StackEffect::Fixed { pops, pushes } = instr.stack_effect() else {
+            continue;
+        };
+        // An opcode that pops nothing cannot underflow, but its push count
+        // still decides the depth the verifier assumes after it.
+        let Some(one_short) = pops.checked_sub(1) else {
+            let mut vm = crate::Vm::new();
+            if vm.run(&with(instr, 0)).is_ok() {
+                assert_eq!(
+                    vm.stack().len(),
+                    usize::from(pushes),
+                    "{}: the VM left a stack the table's push count does not predict",
+                    instr.mnemonic()
+                );
+                if pushes > 0 {
+                    pushes_only.push(instr.mnemonic());
+                }
+            }
+            continue;
+        };
+        if matches!(
+            instr,
+            Instruction::JumpI1 { .. }
+                | Instruction::JumpI2 { .. }
+                | Instruction::Range {}
+                | Instruction::Iter { .. }
+        ) {
+            continue;
+        }
+        if pushes > 0 {
+            pop_and_push.push(instr.mnemonic());
+        }
+        let short = StackDepthPhase.run(&with(instr, one_short));
+        assert!(
+            matches!(short, Err(VerifierError::StackUnderflow { .. })),
+            "{}: {one_short} values for {pops} pops should underflow, got {short:?}",
+            instr.mnemonic()
+        );
+        let exact = StackDepthPhase.run(&with(instr, pops));
+        assert!(
+            exact.is_ok(),
+            "{}: {pops} values for {pops} pops should verify, got {exact:?}",
+            instr.mnemonic()
+        );
+
+        let short_run = crate::Vm::new().run(&with(instr, one_short));
+        assert!(
+            matches!(short_run, Err(crate::Error::StackUnderflow { .. })),
+            "{}: the VM should underflow on {one_short} values for {pops} pops, got {short_run:?}",
+            instr.mnemonic()
+        );
+        let mut vm = crate::Vm::new();
+        match vm.run(&with(instr, pops)) {
+            Err(crate::Error::StackUnderflow { .. }) => panic!(
+                "{}: the VM underflowed on {pops} values; the table understates its pops",
+                instr.mnemonic()
+            ),
+            Ok(()) => assert_eq!(
+                vm.stack().len(),
+                usize::from(pushes),
+                "{}: the VM left a stack the table's push count does not predict",
+                instr.mnemonic()
+            ),
+            Err(_) => {}
+        }
+    }
+    // Every opcode that both pops and pushes went through the loop above;
+    // spec/xqvm/VERIFIER.md's per-opcode table lists the same forty.
+    assert_eq!(pop_and_push.len(), 40, "{pop_and_push:?}");
+    // Of the opcodes that pop nothing and push, only the PUSHn family runs
+    // to completion on zeroed operands; LOAD, VECLEN and ENERGY stop at an
+    // unset register. The list pins that the push check above ran at all.
+    assert_eq!(
+        pushes_only,
+        [
+            "PUSH1", "PUSH2", "PUSH3", "PUSH4", "PUSH5", "PUSH6", "PUSH7", "PUSH8"
+        ],
+    );
 }
 
 #[test]
@@ -971,4 +1201,162 @@ fn stack_effect_on_all_variants_does_not_panic() {
     for instr in instrs {
         let _ = instr.stack_effect();
     }
+}
+
+// --- scan ---
+
+/// `scan` as a walk over an [`InstructionStream`], kept verbatim as the
+/// oracle for `scan_matches_the_stream_walk`.
+fn scan_via_stream(code: &[u8]) -> (JumpTable, (u8, u8), Option<VerifierError>) {
+    let mut targets: Vec<usize> = Vec::new();
+    let mut loop_offsets: Vec<usize> = Vec::new();
+    let mut jump_refs: Vec<(usize, u16)> = Vec::new();
+    let mut first_error: Option<VerifierError> = None;
+    let mut input_slots: u8 = 0;
+    let mut output_slots: u8 = 0;
+
+    let mut stream = InstructionStream::new(code);
+    'scan: while let Some(item) = stream.next_instruction() {
+        let (pos, _label, instr) = match item {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = first_error.get_or_insert_with(|| stream_err(&e));
+                break 'scan;
+            }
+        };
+
+        match instr {
+            Instruction::Target {} => targets.push(pos),
+            Instruction::Input { .. } => input_slots = input_slots.saturating_add(1),
+            Instruction::Output { .. } => output_slots = output_slots.saturating_add(1),
+            Instruction::Range {} | Instruction::Iter { .. } => loop_offsets.push(pos),
+            Instruction::Next {} if first_error.is_none() && loop_offsets.pop().is_none() => {
+                first_error = Some(VerifierError::NoActiveLoop { offset: pos });
+            }
+            Instruction::Lidx { .. } | Instruction::LVal { .. } if loop_offsets.is_empty() => {
+                let _ = first_error.get_or_insert(VerifierError::NoActiveLoop { offset: pos });
+            }
+            Instruction::Jump1 { label } | Instruction::JumpI1 { label } => {
+                jump_refs.push((pos, u16::from(label)));
+            }
+            Instruction::Jump2 { label } | Instruction::JumpI2 { label } => {
+                jump_refs.push((pos, label));
+            }
+            _ => {}
+        }
+    }
+
+    // Unmatched loop openers: report the outermost (first-pushed) one.
+    if first_error.is_none()
+        && let Some(&outermost) = loop_offsets.first()
+    {
+        first_error = Some(VerifierError::UnmatchedLoop {
+            offset: outermost,
+            depth: loop_offsets.len(),
+        });
+    }
+
+    let jump_table = JumpTable::new(targets);
+
+    // Deferred jump-target check: needs the final TARGET count.
+    if first_error.is_none() {
+        let target_count = jump_table.len();
+        for (offset, label) in jump_refs {
+            if usize::from(label) >= target_count {
+                first_error = Some(VerifierError::UndefinedJumpTarget {
+                    offset,
+                    label,
+                    target_count,
+                });
+                break;
+            }
+        }
+    }
+
+    (jump_table, (input_slots, output_slots), first_error)
+}
+
+/// One xorshift64 step: deterministic and dependency-free.
+fn next_rand(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+/// Encode one instruction from the set `scan` treats specially, or a byte
+/// the decoder rejects, or a `PUSH2` that truncates when it ends the buffer.
+fn random_instruction(state: &mut u64) -> Vec<u8> {
+    let [reg, label8, label16, pick, ..] = next_rand(state).to_le_bytes();
+    let reg = Register(reg);
+    let label8 = label8 % 8;
+    let label16 = u16::from(label16 % 8);
+    let instr = match pick % 16 {
+        0 | 1 => Instruction::Target {},
+        2 => Instruction::Jump1 { label: label8 },
+        3 => Instruction::JumpI1 { label: label8 },
+        4 => Instruction::Jump2 { label: label16 },
+        5 => Instruction::JumpI2 { label: label16 },
+        6 => Instruction::Range {},
+        7 => Instruction::Iter { reg },
+        8 | 9 => Instruction::Next {},
+        10 => Instruction::Lidx { reg },
+        11 => Instruction::LVal { reg },
+        12 => Instruction::Input { reg },
+        13 => Instruction::Output { reg },
+        14 => return vec![0x0D],
+        _ => return vec![0x12],
+    };
+    codec::encode(&instr)
+}
+
+#[test]
+fn scan_matches_the_stream_walk() {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut seen: BTreeSet<&'static str> = BTreeSet::new();
+    let mut clean = 0_u32;
+    for _ in 0..20_000 {
+        let len = next_rand(&mut state) % 24;
+        let code: Vec<u8> = (0..len)
+            .flat_map(|_| random_instruction(&mut state))
+            .collect();
+        let (table, slots, err) = scan(&code);
+        let (want_table, want_slots, want_err) = scan_via_stream(&code);
+        assert_eq!((&table, slots), (&want_table, want_slots), "{code:02X?}");
+        assert_eq!(format!("{err:?}"), format!("{want_err:?}"), "{code:02X?}");
+        match err {
+            Some(e) => {
+                let _ = seen.insert(e.variant_name());
+            }
+            None => clean += 1,
+        }
+    }
+    // The generator has to reach every outcome `scan` can report, or the
+    // comparison above proves less than it appears to.
+    assert!(
+        clean > 100,
+        "only {clean} generated programs verified clean"
+    );
+    for variant in [
+        "BadOpcode",
+        "TruncatedInstruction",
+        "NoActiveLoop",
+        "UnmatchedLoop",
+        "UndefinedJumpTarget",
+    ] {
+        assert!(
+            seen.contains(variant),
+            "{variant} never generated; saw {seen:?}"
+        );
+    }
+}
+
+#[test]
+fn scan_reports_a_truncated_last_instruction_at_its_opcode() {
+    // NOP, then PUSH2 (0x12) with one of its two operand bytes.
+    let (_, _, err) = scan(&[0xF0, 0x12, 0x00]);
+    assert!(
+        matches!(err, Some(VerifierError::TruncatedInstruction { offset: 1 })),
+        "got {err:?}"
+    );
 }

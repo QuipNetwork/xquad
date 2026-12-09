@@ -24,7 +24,7 @@ total value subject to a weight capacity constraint.  The constraint
 
 Usage:
     uv run python examples/knapsack/runner.py --seed 42
-    uv run python examples/knapsack/runner.py --n 6 --interpreter rust
+    uv run python examples/knapsack/runner.py --n 6
 """
 
 from __future__ import annotations
@@ -36,27 +36,26 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from xquad.cp import Domain, Problem, Types
-from xquad.sa import DEFAULT_SOLVER, SOLVERS, build_solver
-from xquad.types import XQMX, Vec
-from xquad.vm import VM, VMBackend
+from xquad import cp, sa
+from xquad.types import XqmxModel
+from xquad.vm import VM
 
 
-def build_problem(n: int, weights: list[int], values: list[int], capacity: int) -> Problem:
+def build_problem(n: int, weights: list[int], values: list[int], capacity: int) -> cp.Problem:
     """Construct a Knapsack QUBO via SLACK + EQUALITY.
 
     Decision variables x_i in {0,1}: x_i=1 means item i is selected.
     Objective: maximise sum(v_i * x_i)  =>  minimise -sum(v_i * x_i).
     Constraint: sum(w_i * x_i) <= W  via SLACK + EQUALITY.
     """
-    problem = Problem("Knapsack")
+    problem = cp.Problem("Knapsack")
 
-    num_items = problem.input("num_items", type=Types.Int)
-    weights_in = problem.input("weights", type=Types.Vec)
-    values_in = problem.input("values", type=Types.Vec)
-    capacity_in = problem.input("capacity", type=Types.Int)
+    num_items = problem.input("num_items", type=cp.Types.Int)
+    weights_in = problem.input("weights", type=cp.Types.Vec)
+    values_in = problem.input("values", type=cp.Types.Vec)
+    capacity_in = problem.input("capacity", type=cp.Types.Int)
 
-    problem.define_model(size=num_items, domain=Domain.BINARY)
+    problem.define_model(size=num_items, domain=cp.Domain.BINARY)
 
     # Objective: minimise -sum(v_i * x_i)
     with problem.range(0, num_items) as i:
@@ -78,7 +77,7 @@ def build_problem(n: int, weights: list[int], values: list[int], capacity: int) 
     problem.model.apply_equality(indices, coeffs, capacity_in, 100)
 
     # Output: selected items
-    selected = problem.output("selected", type=Types.Vec)
+    selected = problem.output("selected", type=cp.Types.Vec)
     with problem.range(0, num_items) as i:
         selected.append(problem.sample.getline(i))
 
@@ -100,40 +99,36 @@ def run(
     values: list[int],
     capacity: int,
     seed: int,
-    backend: VMBackend,
     solver_name: str,
 ) -> tuple[int, int, list[int]]:
-    """Full pipeline on the selected VM backend."""
-    vm = VM(backend=backend)
+    """Full pipeline on the XQVM."""
+    vm = VM()
     vm.set_calldata([n, weights, values, capacity])
     vm.set_output_slots(1)
     vm.run(programs.encoder)
     model = vm.outputs()[0]
-    assert isinstance(model, XQMX)
+    assert isinstance(model, XqmxModel)
 
     try:
-        solver = build_solver(solver_name, seed=seed)
+        solver = sa.build_solver(solver_name, seed=seed)
         sample = solver.solve(model).sample
     except (ImportError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([n, weights, values, capacity, model, sample])
     vm.set_output_slots(2)
     vm.run(programs.verifier)
     outs = vm.outputs()
     energy, valid = outs[0], outs[1]
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([sample, n])
     vm.set_output_slots(1)
     vm.run(programs.decoder)
     sel_out = vm.outputs()[0]
-    if isinstance(sel_out, Vec):
-        selection = [sel_out.get(i) for i in range(n)]
-    else:
-        selection = list(sel_out)
+    selection = list(sel_out)
 
     return energy, valid, selection
 
@@ -143,15 +138,9 @@ def main() -> int:
     parser.add_argument("--n", type=int, default=5, help="Number of items (default: 5)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     parser.add_argument(
-        "--interpreter",
-        choices=("python", "rust"),
-        default="python",
-        help="XQVM interpreter to run the compiled programs on",
-    )
-    parser.add_argument(
         "--solver",
-        choices=sorted(SOLVERS),
-        default=DEFAULT_SOLVER,
+        choices=sorted(sa.SOLVERS),
+        default=sa.DEFAULT_SOLVER,
         help="XQSA solver backend to sample the model with",
     )
     parser.add_argument(
@@ -171,8 +160,7 @@ def main() -> int:
     problem = build_problem(args.n, weights, values, capacity)
     programs = problem.compile()
 
-    backend = VMBackend.PYTHON if args.interpreter == "python" else VMBackend.RUST
-    energy, valid, selection = run(programs, args.n, weights, values, capacity, args.seed, backend, args.solver)
+    energy, valid, selection = run(programs, args.n, weights, values, capacity, args.seed, args.solver)
 
     result = {
         "_seed": args.seed,

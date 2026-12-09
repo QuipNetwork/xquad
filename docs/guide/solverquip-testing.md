@@ -1,10 +1,10 @@
 # Testing SolverQuip against a Quip network
 
-`SolverQuip` (the [`xqsa`](../xqsa/) `"quip"` backend, [`xqsa/quip.py`](../xqsa/quip.py))
+`SolverQuip` (the [`xqsa`](../xqsa/) `"quip"` backend, [`xqsa/quip/`](../xqsa/quip/))
 submits Ising jobs to a live Quip Network chain, waits for a solver fleet to
 return a solution, decodes the best one, and runs an energy canary against the
 chain's recorded result. The gated live suite
-([`xqsa/tests/test_quip_live.py`](../xqsa/tests/test_quip_live.py), pytest marker
+([`xqsa/tests/quip/test_live.py`](../xqsa/tests/quip/test_live.py), pytest marker
 `quip`) exercises that whole path end to end against a real chain.
 
 This guide covers running that suite in the two environments you can point it
@@ -34,47 +34,104 @@ The three quip targets live in the [`Makefile`](../Makefile):
 
 | Target | Runs | Needs a chain? |
 | --- | --- | --- |
-| `make test-quip-sign` | signing tests ([`test_quip_signing.py`](../xqsa/tests/test_quip_signing.py)) -- pure-Python SCALE / keystore / extrinsic | no |
-| `make test-quip-e2e` | live suite ([`test_quip_live.py`](../xqsa/tests/test_quip_live.py)) against a chain | yes |
+| `make test-quip-sign` | signing tests ([`test_signing.py`](../xqsa/tests/quip/test_signing.py)) -- pure-Python SCALE / keystore / extrinsic | no |
+| `make test-quip-e2e` | live suite ([`test_live.py`](../xqsa/tests/quip/test_live.py)) against a chain | yes |
 | `make test-quip` | both of the above (the MR-template Optional Check) | yes (for the e2e leaf) |
 
 `make test-quip-sign` is also what the CI `test:quip` job runs; it needs no
 chain and always executes. `make test-quip-e2e` hard-errors when `QUIP_RPC_URL`
 is unset (rather than reporting a hollow all-skipped pass), so the aggregate
 `make test-quip` requires the devnet env vars below for its e2e leaf. All three
-self-install the `[quip]` extra via `uv run --extra quip`.
+install the `[quip]` extra themselves: `uv sync --extra quip`, which also
+rebuilds `xqffi` when its Rust sources changed, then pytest through
+`uv run --no-sync`.
 
 ### Environment variables
 
 | Variable | When | Meaning |
 | --- | --- | --- |
 | `QUIP_RPC_URL` | required for e2e | chain RPC, `ws://` (DevNet) or `wss://` (aglais). `make test-quip` / `make test-quip-e2e` pass it through explicitly. |
-| `QUIP_FAUCET_URL` | optional | faucet **base** URL; the funded fixture POSTs to `<QUIP_FAUCET_URL>/request`. Without it only the read-only connectivity tests run. |
+| `QUIP_FAUCET_URL` | optional | faucet **base** URL; the funded fixture POSTs to `<QUIP_FAUCET_URL>/request`. `SolverQuip` reads it too, as the faucet `autofund` draws from, but only when its RPC URL also comes from `QUIP_RPC_URL`; the fixtures pass `url=` and fund directly. Without it only the read-only connectivity tests run. |
 | `QUIP_TOPOLOGY` | optional | registered topology hash for `SolverQuip` to target instead of the chain default. Unlike the rest of this table it configures the solver, not the harness, so it also applies outside the tests. Setting it un-skips the override tier. |
-| `QUIP_MINER_PROBE_TIMEOUT` | optional (default 60) | how long the `solving_miner` probe waits before skipping the end-to-end tier. Raise it on a slow or remote fleet. |
-| `SSL_CERT_FILE` | macOS + `wss://` only | CA bundle for the TLS handshake (see [macOS TLS](#macos-tls-wss-only)). |
 
 Any variable exported in your shell -- or passed as `make VAR=val` -- reaches
-pytest, so you can set `SSL_CERT_FILE` and `QUIP_MINER_PROBE_TIMEOUT` alongside
-the two the recipe forwards.
+pytest, so you can set `QUIP_TOPOLOGY` alongside the two the recipe
+forwards. On macOS, whose python.org and uv Pythons ship no CA
+bundle, `xqsa.quip.metadata.connect` and the suite's faucet requests verify
+TLS against certifi's bundle unless `SSL_CERT_FILE` or `SSL_CERT_DIR` is
+set, or `WEBSOCKET_CLIENT_CA_BUNDLE` names an existing file or directory, so
+aglais needs no CA export.
 
-### The two test tiers
+### The test tiers
 
-- **submit + lifecycle** (always run against any healthy chain): connectivity,
-  the live `propose_job` SCALE / extras contract (a clean submission with no
-  `System.ExtrinsicFailed`), the topology fetch, the balance pre-check, the
-  timeout path, and expired-no-solution auto-reclaim. These need no returned
-  solution.
-- **end-to-end** (`TestEndToEnd`): need the fleet to actually solve. They are
-  guarded by the `solving_miner` fixture, which proposes a throwaway order and
-  waits for a solution; it skips the tier cleanly when no fleet is active. A
-  fresh order solves in ~1-2 blocks when a fleet is running.
+The live suite runs in two tiers, by what a test needs from the chain:
+
+- **read-only** (`TestConnectivity`): any reachable chain. Without
+  `QUIP_FAUCET_URL`, these are the only tests that run.
+- **funded**: `QUIP_FAUCET_URL` set. The `funded_keystore` fixture generates a
+  fresh keystore and draws one faucet drip into it; `second_funded_keystore`
+  draws a second for another account and skips its tests if the funding has not
+  landed within 60 s. A full session makes two faucet requests.
+
+A funded run places nine orders, of three kinds:
+
+- **network** orders go through `solve()` with open access and test that the
+  network answers. An order nobody answers before its deadline skips.
+- **self-solved** orders test chain rules. Nobody but our own accounts can
+  answer them, so ranks, energies and leaders are fixed by the test.
+- **unanswered** orders expire with nothing touching them.
+
+| Class | Covers | Needs |
+| --- | --- | --- |
+| `TestConnectivity` | chain constants, the topology decode, the V14 metadata shim, the runtime check (`check_runtime`), the topology override | a reachable chain; a few tests fund an account; the override test needs `QUIP_TOPOLOGY` |
+| `TestSubmitPath` | the balance pre-check | funding |
+| `TestMortalEra` | the runtime accepts the mortal `propose_job` | funding |
+| `TestUnanswered` | an order only our account may answer: `solve()` times out, `on_initialize` expires it (`OrderExpired` in the `Initialization` phase), and its receipt reclaims it; auto-reclaim of a 1-block order | funding; the auto-reclaim test patches `MIN_DEADLINE_BLOCKS` to 1 |
+| `TestNetwork` | spin and native round trips through `solve()`; the deprecated `query()` and `status()` | the network to answer (skips otherwise) |
+| `TestSelfSolved` | the draft lifecycle, the reclaim refusals for an open and an answered order, and a four-vector binary answer read back, also on a fresh client; a mixed-sign `TopNWeighted(2)` split claimed by the second account (runtime 119 and later); a `TopNEqual(2)` tie that keeps our lead; a type allowlist that refuses the second account; the solution, diversity and energy floors with a refusal for each | `second_funded_keystore`, except the lifecycle test, which needs funding only |
+| `TestPayoutRules` | `TopNWeighted` refused below runtime 119 (skips on 119 and later) | funding |
+
+Self-solved orders go through the real `submit()`, with an allowlist of our
+own two accounts, of our account plus a keyless one, or of our solver type
+plus a keyless account (so ours is admitted by type alone), and each account
+answers in a separate `submit_solution` extrinsic. Refused answers go first: a
+refusal does not start the order's `block_wait` countdown, while an accepted
+answer does. The chain refuses an answer after the order's expiry with
+`OrderNotOpen`, and the test reports that as a timing failure naming the
+order's `deadline_blocks` and `block_wait`. The
+orders are then claimed with `claim_reward`, so nothing stays reserved.
+
+Registration is permanent: every account a run registers stays on chain as a
+solver. The fixtures use throwaway keystores for that reason, so a run adds two
+solver accounts to the network: the first account as `QpuPasqal`, and the
+second as `Gpu`. The network's solvers register as `Cpu` or `Gpu`, so an
+allowlist of `QpuPasqal` admits our first account alone and refuses the second.
+Both accounts are registered in their fixtures, before any test answers.
+
+Timing is set per order. Self-solved orders use a 30-block deadline with a
+`block_wait` of 4 to 8 blocks, long enough for the answers they wait on. The
+unanswered orders use 10 blocks and 1 block. Network orders keep
+`deadline_blocks=100` and `block_wait=10` (`SOLVER_KWARGS` in `test_live.py`):
+a fresh order's first answer took 1 to 25 blocks on aglais, measured across
+twelve answered orders on 2026-09-18 (median 1 to 2), so a slow answer still
+lands before the deadline. If an order fails on timing, raise that order's
+values, not the shared ones.
+
+Every skip reason starts with `network:` (the network failed to do something
+on the day: no answer, faucet funding not landing) or `designed:` (config,
+chain or runtime makes the test inapplicable). `make test-quip-e2e` passes
+`-rs` so each reason is printed, and a summary hook in
+`xqsa/tests/quip/conftest.py` counts both kinds and lists any skip with
+neither prefix.
 
 ## Common prerequisites
 
 - `uv sync --extra quip` in this repo (installs `substrate-interface` + the
-  `quip-signer` extension). The make targets do this for you via
-  `uv run --extra quip`.
+  `quip-signer` extension). The make targets do it for you. `uv run` keeps the
+  extra, but a plain `uv sync`, including the one in `make deps-py`,
+  `make test-py` and `make repl`, removes it again; re-run
+  `uv sync --extra quip` after any of them, or `SolverQuip` fails with
+  `substrate-interface is not installed`.
 - **Apple Silicon:** `quip-signer` 0.3.0 publishes no macOS wheel, so the first
   sync after the pin moved builds it from the sdist and needs a local Rust
   toolchain. Expect minutes, not seconds. Slow here is expected; a failure is
@@ -85,16 +142,6 @@ the two the recipe forwards.
   format check rejects it, and H4 derives a different account id from the same
   master seed, so the balance does not carry over either. Generate a fresh one
   and fund that.
-
-### macOS TLS (`wss://` only)
-
-The python.org / uv Python build ships no system CA bundle, so `wss://`
-handshakes fail on macOS unless you point OpenSSL at certifi's bundle:
-
-    export SSL_CERT_FILE=$(uv run --extra quip python -m certifi)
-
-Export it for every command that touches aglais (REPL, tests, scripts). It
-is harmless on Linux and unnecessary for the `ws://` DevNet.
 
 ## Option A -- local DevNet
 
@@ -133,7 +180,7 @@ log in, use `docker login registry.gitlab.com` with a `read_registry` PAT.
 
 From `nodes.quip.network`:
 
-    cp env.example .env          # then set PUID=0 / PGID=0 (see macOS notes)
+    cp env.example .env          # then set PUID=1000 / PGID=1000 (see macOS notes)
     make localdev                # wipe + pull + seed topology + bring up the stack
 
 `make localdev` is idempotent and destructive by design: it tears down, wipes
@@ -147,20 +194,23 @@ self-bootstraps: it faucet-funds its account, registers as a PoW miner, and
 auto-registers as a mempool solver (`mempool solver guard: registered (cpu)`).
 Bootstrap completes ~60-90s after the miner container starts.
 
-**macOS (Apple Silicon):** set `PUID=0` and `PGID=0` in `.env`. Do NOT use
-`PGID=$(id -g)` -- on macOS that is `20` (`staff`), which collides with the
+**macOS (Apple Silicon):** set `PUID=1000` and `PGID=1000` in `.env`. Do NOT
+use `PGID=$(id -g)` -- on macOS that is `20` (`staff`), which collides with the
 miner image's GID `20` (`dialout`) and crash-loops the entrypoint's group
-remap. The miner and faucet images are amd64-only and run under emulation, so
-the first pull is slow and CPU is higher than native -- expected, not a hang.
+remap. Do not use `0` either: the dashboard refuses it
+(`PUID must be a positive decimal integer`) and exits, and since it carries the
+Caddy front door on `:20049`, the RPC and faucet go down with it. The miner and
+faucet images are amd64-only and run under emulation, so the first pull is slow
+and CPU is higher than native -- expected, not a hang.
 
 ### Verify the stack
 
 - Blocks + runtime version: read `state_getRuntimeVersion` over the RPC and
   record what it says. Nothing is pinned here on purpose -- localdev tracks the
   newest published image, so its runtime moves whenever one is published, and a
-  figure written down in this guide would be stale within the week. aglais was
-  on `specVersion 117` / `transactionVersion 7` on 2026-09-15; a localdev stack
-  brought up from current images should be at or ahead of that.
+  figure written down in this guide would be stale within the week. Read
+  aglais the same way; a localdev stack brought up from current images should
+  be at or ahead of it.
 - Containers: `docker ps` -- all `*-localdev` Up, `quip-cpu-localdev` not
   Restarting.
 - Miner healthy: `docker logs quip-cpu-localdev | grep -iE "solver guard: registered|topology .from chain.|mempool=on"`
@@ -192,15 +242,18 @@ so use a differently-named override and pass it with `-f`.
         QUIP_RPC_URL=ws://localhost:20049/rpc \
         QUIP_FAUCET_URL=http://localhost:20049/api/faucet
 
-No `SSL_CERT_FILE` is needed for the `ws://` DevNet. A fresh order solves in
-~2-4 blocks at localdev block time (~14-21s propose to on-chain solution under
-emulation).
+A fresh order solves in ~2-4 blocks at localdev block time (~14-21s propose to
+on-chain solution under emulation).
 
 ### Teardown
 
 From `nodes.quip.network`: `make down` (stop), `make clean-chain` (wipe chain
 only), `make clean` (full reset). Re-run `make localdev` after any wipe -- state
-is non-persistent and order ids reset, so never hard-code one.
+is non-persistent and order ids reset, so never hard-code one. `make clean`
+also clears the dashboard's `dashboard-data-localdev/`; `make clean-chain` and
+`make localdev` do not. After a network reset without `make clean`, such as the
+move to runtime 119, remove `dashboard-data-localdev/` (`trash` or `rm -rf`)
+before `make localdev`, or the dashboard serves data from the old chain.
 
 ### Troubleshooting
 
@@ -220,11 +273,14 @@ is non-persistent and order ids reset, so never hard-code one.
   every run, so a stale image is far less likely than it used to be; a stale
   `.env` pinning `QUIP_*_TAG` is the remaining way to get one.
 - **macOS miner crash-loop before any app logs:** `PGID=20` group collision --
-  set `PUID=0` / `PGID=0`.
+  set `PUID=1000` / `PGID=1000`.
 - **Faucet:** on a fresh bring-up the miner's first requests hit
   `Connection refused` for ~30s until the faucet is up, then fund on retry
-  (expected). A repeat request for the same account returns HTTP 429
-  (rate-limited); use a fresh keystore per test if you hit the limit.
+  (expected). After that the faucet's two gates apply, as described
+  for Option B below: a repeat request inside the ~5s window is a 429
+  that `fund_from_faucet` retries once, and an account already holding
+  more than one drip gets a 403 that is not retried. Start from an
+  empty keystore, or spend the account below one drip.
 
 ## Option B -- the public aglais network
 
@@ -235,25 +291,43 @@ what the signing layer speaks.
 
 ### Coordinates (verify before a run -- these move)
 
-- **RPC:** use a validator node, e.g. `wss://bootnode-1.aglais.quip.network:20049/rpc`
-  (bootnode-2 and bootnode-3 serve the same chain).
-  Any node can fall behind the chain tip and serve a stale, frozen view -- balances
-  read as 0 and freshly submitted extrinsics look like they never land, even though
-  the chain is live. Confirm the node is caught up before trusting reads (see the
-  liveness check below), and point `QUIP_RPC_URL` at a different RPC if the one you
-  are on is not syncing.
-- **Faucet:** `https://faucet.aglais.quip.network`, healthy as of 2026-09-15
+- **RPC:** the `aglais` preset in `xqsa/quip/networks.py` is the source of
+  truth; it points at bootnode-1's validator RPC (bootnode-2 and bootnode-3
+  serve the same chain). The commands below spell out its current RPC and
+  faucet values; if they disagree with the preset, the preset wins. Any
+  node can fall behind the chain tip and serve a stale, frozen view -- balances read as 0 and freshly submitted extrinsics look
+  like they never land, even though the chain is live. Confirm the node is
+  caught up before trusting reads (see the liveness check below), and point
+  `QUIP_RPC_URL` at a different RPC if the one you are on is not syncing.
+- **Faucet:** the `aglais` preset's faucet coordinate in
+  `xqsa/quip/networks.py` is the source of truth, healthy as of 2026-09-15
   (`/health` returns `{"status":"ok"}`; the bare root returns 404, which is not a
-  fault). Set `QUIP_FAUCET_URL` to it and the funded tier runs. A repeat request
-  for the same account is rate-limited, so use a fresh keystore per run.
+  fault). Set `QUIP_FAUCET_URL` to it and the funded tier runs. The faucet
+  [gates requests two ways](https://gitlab.com/quip.network/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/README.md?plain=1#L54-62). A `429` with
+  `retry_after_seconds` is the per-destination rate limit, a window of
+  about 5s. A `429` without `retry_after_seconds` is a
+  [duplicate request still in flight](https://gitlab.com/quip.network/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/src/handlers.rs#L87-90) for the
+  same destination. Both are retryable, and `fund_from_faucet` retries
+  a `429` once, waiting 5s when no `retry_after_seconds` is given; a
+  `429` asking for more than 30 s raises `QuipFaucetError` instead of
+  waiting (`MAX_RETRY_AFTER_SECONDS`). A `403` `destination already funded` with
+  `free_balance_plancks` is the balance ceiling: the faucet refuses any
+  account holding more than one drip (10 AGLS), and it is not retryable.
+  Spending below the ceiling makes the account eligible again, so there is
+  no lifetime quota; a fresh keystore works because it starts empty.
 - **Block time:** ~6s.
-- **Runtime:** advances over time (`specVersion 117` / `transactionVersion 7`,
-  read live on 2026-09-15). ALWAYS re-check with `state_getRuntimeVersion` before
-  assuming a pinned value. The signer reads `transactionVersion` from chain
-  metadata dynamically, so a runtime bump does not by itself break submission --
-  but confirm rather than assume.
+- **Runtime:** advances over time; read it with `state_getRuntimeVersion`
+  rather than assuming a pinned value. The signer reads `transactionVersion`
+  from the chain, so a bump to that number alone does not break submission.
+  The client reads the signed-extension order from the runtime metadata, and
+  on every connect and every signing checks the extrinsic envelope and each
+  extension's shape against the chain's types (`check_runtime` in
+  `xqsa/quip/signing.py`). A runtime it cannot encode for fails as
+  `QuipMetadataError` on connect, not as a rejected signature; the remedy is
+  a newer xquad. After an upgrade, run `test_live.py::TestConnectivity`,
+  which runs the same check against the live chain.
 - **Metadata:** the runtime serves Metadata V16, which `scalecodec` cannot
-  decode. Build clients through `xqsa.quip_metadata.connect`, which pulls V14
+  decode. Build clients through `xqsa.quip.metadata.connect`, which pulls V14
   from the versioned runtime API; a stock `SubstrateInterface` fails with
   `Index '16' not present in Enum type mapping` (see the gotcha below).
 - **Spec id:** `DEFAULT_ISING_SPEC_ID = 0x8f46f3a3...` (== chain
@@ -262,10 +336,9 @@ what the signing layer speaks.
 Quick version + liveness check. A synced node reports `isSyncing == false` and
 `currentBlock == highestBlock`; if it is behind, its state reads are stale:
 
-    CERT=$(uv run --extra quip python -m certifi)
-    RPC=wss://bootnode-1.aglais.quip.network:20049/rpc
-    SSL_CERT_FILE="$CERT" uv run --extra quip python -c "from xqsa.quip_metadata import connect; \
-        s=connect('$RPC'); \
+    uv run python -c "from xqsa.quip.metadata import connect; \
+        from xqsa.quip.networks import NETWORKS; \
+        s=connect(NETWORKS['aglais'].rpc); \
         print('runtime', s.rpc_request('state_getRuntimeVersion',[])['result']); \
         print('sync   ', s.rpc_request('system_syncState',[])['result']); \
         print('health ', s.rpc_request('system_health',[])['result'])"
@@ -294,9 +367,7 @@ a complete graph on 16 nodes (K16), hash
 at block 232673. It is registered, not mineable, and not the default. Point
 `QUIP_TOPOLOGY` at it to run the whole suite against it:
 
-    CERT=$(uv run --extra quip python -m certifi)
-    SSL_CERT_FILE="$CERT" QUIP_MINER_PROBE_TIMEOUT=180 \
-      QUIP_TOPOLOGY=0x830abc16c0b28b26f119f3a1279d07811bdeb9c0234d7f442ae46d6698d9a797 \
+    QUIP_TOPOLOGY=0x830abc16c0b28b26f119f3a1279d07811bdeb9c0234d7f442ae46d6698d9a797 \
       make test-quip \
         QUIP_RPC_URL=wss://bootnode-1.aglais.quip.network:20049/rpc \
         QUIP_FAUCET_URL=https://faucet.aglais.quip.network
@@ -306,34 +377,36 @@ registration is permanent.
 
 ### Run the suite
 
-    CERT=$(uv run --extra quip python -m certifi)
-    SSL_CERT_FILE="$CERT" QUIP_MINER_PROBE_TIMEOUT=180 \
-      make test-quip \
-        QUIP_RPC_URL=wss://bootnode-1.aglais.quip.network:20049/rpc \
-        QUIP_FAUCET_URL=https://faucet.aglais.quip.network
+    make test-quip \
+      QUIP_RPC_URL=wss://bootnode-1.aglais.quip.network:20049/rpc \
+      QUIP_FAUCET_URL=https://faucet.aglais.quip.network
 
-The submit-path tests always run; the `TestEndToEnd` cases are gated behind the
-`solving_miner` probe. If the probe skips (no solution within the window), retry
-once when the fleet is active.
+Only the two `TestNetwork` orders depend on the fleet; each skips with a
+`network:` reason when nobody answers it. If they skip, retry once when the
+fleet is active.
 
 ### Learnings / gotchas
 
 - **Discovery gap (important):** the fleet discovers jobs ONLY from live
   `JobProposed` events -- there is NO storage backfill of pre-existing open
   orders. An order proposed BEFORE a solver subscribed is invisible to it
-  forever. Always test with a freshly proposed order; a fresh one solves within
-  ~1-2 blocks while the fleet is live, but historical orders that predate the
-  current fleet stay unsolved, which looks like "nothing solves" if you only
-  inspect old orders. (Known miner-side follow-up, not a client bug.)
+  forever. Always test with a freshly proposed order; a fresh one usually gets
+  its first answer within 1 to 2 blocks while the fleet is live (the slowest
+  measured took 25), but historical orders that predate the current fleet stay
+  unsolved, which looks like "nothing solves" if you only inspect old orders. (Known miner-side follow-up, not a client bug.)
 - **Runtime can advance under you:** re-read `state_getRuntimeVersion` each
   session; do not hard-code pinned facts. The signer adapts `transactionVersion`
-  from metadata, so submission keeps working across bumps -- but re-validate
-  after a known upgrade.
+  and the signed-extension order from the chain, and checks the envelope and
+  each extension's shape on every connect and every signing. An upgrade that
+  changes an extension this client cannot encode fails as `QuipMetadataError`
+  on connect, not as a rejected signature. Run
+  `test_live.py::TestConnectivity` after every known upgrade; it runs the same
+  check live.
 - **Metadata V16 blocks a stock client:** `substrate-interface` decodes through
   `scalecodec`, whose `MetadataAll` enum ends at V14, so
   `SubstrateInterface.init_runtime()` raises `ValueError: Index '16' not present
   in Enum type mapping` against any runtime from `specVersion 116` on. No
-  release of either library decodes V16. `xqsa.quip_metadata` fetches V14
+  release of either library decodes V16. `xqsa.quip.metadata` fetches V14
   through `state_call("Metadata_metadata_at_version", 14)` instead, and
   `SolverQuip` builds its client that way; ad-hoc scripts must do the same. The
   shim falls back to `state_getMetadata` for older DevNet images, and raises
@@ -353,10 +426,10 @@ once when the fleet is active.
   that is not the global optimum -- observed: a 3-var binary model whose true
   optimum is -2 came back as -1, while the controlled DevNet CPU fleet returns
   -2 deterministically. Do not assert global optimality against a live fleet.
-  `TestEndToEnd` asserts only pipeline correctness (`energy_matches_chain`, a
+  `TestNetwork` asserts only pipeline correctness (`energy_matches_chain`, a
   returned solution, domain feasibility); encoding and optimality correctness
   are guarded deterministically offline by
-  `test_quip.py::test_encoded_problem_argmin_decodes_to_optimum`.
+  `test_client.py::test_encoded_problem_argmin_decodes_to_optimum`.
 - **Direct `pytest` invocation:** export `QUIP_RPC_URL` / `QUIP_FAUCET_URL` as
   environment variables before the command. Passing them as trailing `KEY=VAL`
   args is a make-ism (`make VAR=val`); pytest reads trailing `KEY=VAL` tokens
@@ -365,22 +438,19 @@ once when the fleet is active.
 ## Manual smoke solve (optional)
 
 Beyond the pytest suite, a single small model round-trips the propose + decode +
-energy-canary path. Export the same env you used above (for aglais also
-export `SSL_CERT_FILE` and set `QUIP_RPC_URL`/`QUIP_KEYSTORE`), fund a keystore,
-then:
+energy-canary path. Set `QUIP_KEYSTORE` and fund the keystore, then:
 
-    export QUIP_RPC_URL=ws://localhost:20049/rpc     # or wss://bootnode-1.aglais.quip.network:20049/rpc (aglais)
     export QUIP_KEYSTORE=/tmp/quip-ks.json
-    uv run --extra quip python - <<'PY'
+    uv run python - <<'PY'
     from xqsa.quip import SolverQuip
-    from xqvm_py.xqmx import XQMX
-    m = XQMX.spin_model(2)
-    m.set_linear(0, 1); m.set_quadratic(0, 1, -1)   # brute-force optimum = -2
-    r = SolverQuip().solve(m)
+    from xquad.types import XqmxModel
+    m = XqmxModel.spin(2)
+    m.set_linear(0, 1); m.set_quad(0, 1, -1)        # brute-force optimum = -2
+    r = SolverQuip.for_network("aglais").solve(m)   # or "devnet"
     print("energy:", r.energy, "| matches chain:", r.metadata["energy_matches_chain"])
     PY
 
-Expect `energy_matches_chain: True`; energy is typically `-2.0`, though a
+Expect `energy_matches_chain: True`; energy is typically `-2`, though a
 heuristic fleet may return a valid but suboptimal value. Get the account id to
 fund via
 `load_or_generate_keystore('/tmp/quip-ks.json').account_id.hex()` and POST

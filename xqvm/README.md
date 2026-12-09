@@ -4,9 +4,8 @@ X-Quadratic Virtual Machine -- bytecode interpreter for the [XQuad Toolchain](ht
 
 `xqvm` is the runtime layer of XQuad: the opcode table, instruction types, a
 bytecode builder and codec, an incremental instruction-stream reader, the
-VM interpreter, and a disassembler. A problem compiled once to XQVM
-bytecode runs unchanged on this interpreter or on the pure-Python
-reference VM (`xqvm_py`); the two are checked for behavioural parity in CI.
+VM interpreter, and a disassembler. The specification vectors under
+`tests/vectors/` check this interpreter against `spec/xqvm/` in CI.
 
 The crate is `no_std + alloc`-compatible. The bytecode layer (opcode
 table, instruction codec, `InstructionBuilder`, `Program`) and the
@@ -68,7 +67,7 @@ linked below for the full field layout.
 - [Normative VM spec](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/SPEC.md)
 - [Bytecode encoding spec](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ENCODING.md)
 - [`xqasm`](https://gitlab.com/quip.network/xquad/-/tree/main/xqasm) -- text assembler that emits `xqvm::Program`
-- [`xqcli`](https://gitlab.com/quip.network/xquad/-/tree/main/xqcli) -- the `xquad` CLI, built on this crate
+- [`xquad`](https://gitlab.com/quip.network/xquad/-/tree/main/xquad) -- the Python umbrella and the `xquad` CLI (`xquad vm asm|dis|run|check`), built on this crate through `xqffi`
 - [Repository](https://gitlab.com/quip.network/xquad)
 
 ## License

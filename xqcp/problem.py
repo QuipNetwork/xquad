@@ -31,9 +31,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from xqvm_py import XQMXDomain
-
-from .expression import Expr, Literal, RegLoad, Types, coerce
+from .expression import Expr, Literal, RegLoad, Types, VecGetExpr, coerce
 from .symbols import InputRef, LoopVar, ModelRef, OutputRef, SampleRef, VecRef
 
 # ---------------------------------------------------------------------------
@@ -44,27 +42,27 @@ from .symbols import InputRef, LoopVar, ModelRef, OutputRef, SampleRef, VecRef
 class Domain(Enum):
     """The variable domain a model is declared over.
 
-    Three members wrap the ``XQMXDomain`` the VM allocates.  ``CATEGORICAL``
+    Each value is the name of the domain.  ``BINARY``, ``SPIN`` and
+    ``INTEGER`` match the ``Domain.name`` of the model the encoder
+    allocates; an integer model's ``k`` is given to ``define_model()`` and
+    may be an expression, so it is not part of the member.  ``CATEGORICAL``
     has no VM counterpart: it records a binary ``size x k`` grid with a
     one-hot constraint per row, so the model a solver receives is binary.
-
-    ``define_model()`` accepts either enum and normalises an ``XQMXDomain``
-    by value, so ``Domain(XQMXDomain.BINARY) is Domain.BINARY``.
 
     # Examples
 
     ```python
     from xqcp import Domain
 
-    assert Domain.INTEGER.value.name == "INTEGER"
-    assert Domain.CATEGORICAL.value is None
+    assert Domain.INTEGER.value == "integer"
+    assert Domain("spin") is Domain.SPIN
     ```
     """
 
-    BINARY = XQMXDomain.BINARY
-    SPIN = XQMXDomain.SPIN
-    INTEGER = XQMXDomain.INTEGER
-    CATEGORICAL = None
+    BINARY = "binary"
+    SPIN = "spin"
+    INTEGER = "integer"
+    CATEGORICAL = "categorical"
 
 
 def _check_k_literal(k: Any) -> None:
@@ -104,10 +102,19 @@ def _check_domain_args(
 
     # Errors
 
-    Raises ``ValueError`` for a domain argument the domain does not take, a
-    required one left out, ``k=`` given together with ``lo=``/``hi=``, half
-    a range, or a literal domain narrower than two values.
+    Raises ``TypeError`` when ``domain`` is not an ``xqcp.Domain`` member,
+    such as the ``xqffi.vm.Domain`` that ``xquad.types`` re-exports under
+    the same name.  Raises ``ValueError`` for a domain argument the domain
+    does not take, a required one left out, ``k=`` given together with
+    ``lo=``/``hi=``, half a range, or a literal domain narrower than two
+    values.
     """
+    if not isinstance(domain, Domain):
+        kind = type(domain)
+        raise TypeError(
+            f"define_model() takes an xqcp.Domain member such as xqcp.Domain.BINARY; "
+            f"got {domain!r} of type {kind.__module__}.{kind.__qualname__}"
+        )
     if domain in (Domain.BINARY, Domain.SPIN):
         extra = _named(("k", k), ("lo", lo), ("hi", hi), ("penalty", penalty))
         if extra:
@@ -241,6 +248,7 @@ class Problem:
         self._model: ModelRef | None = None
         self._sample: SampleRef | None = None
         self._indent = 0
+        self._arm_depth = 0
         self._rows_expr: Expr | None = None
         self._cols_expr: Expr | None = None
 
@@ -270,7 +278,7 @@ class Problem:
     def define_model(
         self,
         size: Expr | int,
-        domain: Domain | XQMXDomain,
+        domain: Domain,
         rows: Expr | int | None = None,
         cols: Expr | int | None = None,
         *,
@@ -305,12 +313,11 @@ class Problem:
 
         # Errors
 
-        Raises ``ValueError`` for a domain argument the domain does not
-        take, a required one left out, or a 2D model given only one of
-        ``rows=`` / ``cols=``.
+        Raises ``TypeError`` when ``domain`` is not an ``xqcp.Domain``
+        member.  Raises ``ValueError`` for a domain argument the domain
+        does not take, a required one left out, or a 2D model given only
+        one of ``rows=`` / ``cols=``.
         """
-        if isinstance(domain, XQMXDomain):
-            domain = Domain(domain)
         _check_domain_args(domain, rows, cols, k, lo, hi, penalty)
 
         if domain is Domain.CATEGORICAL:
@@ -352,7 +359,7 @@ class Problem:
                     lo_expr = RegLoad(lo_reg)
 
         model_reg = self._alloc.alloc()
-        self._model = ModelRef(self, model_reg, domain.value, cols_reg, is_2d, lo_expr)
+        self._model = ModelRef(self, model_reg, domain, cols_reg, is_2d, lo_expr)
         self._sample = SampleRef(model_reg + 100, is_2d, lo_expr)
 
         self._actions.append(
@@ -360,7 +367,7 @@ class Problem:
                 "define_model",
                 {
                     "model_reg": model_reg,
-                    "domain": domain.value,
+                    "domain": domain,
                     "size_expr": size_expr,
                     "is_2d": is_2d,
                     "cols_reg": cols_reg,
@@ -504,22 +511,76 @@ class Problem:
             return []
         saved = self._actions
         self._actions = []
-        fn()
-        captured = self._actions
-        self._actions = saved
+        self._arm_depth += 1
+        try:
+            fn()
+        finally:
+            self._arm_depth -= 1
+            captured = self._actions
+            self._actions = saved
         return captured
 
-    def output(self, name: str, type: Types = Types.Vec) -> OutputRef:
-        """Declare a pipeline output. Returns a symbolic OutputRef."""
+    def output(self, name: str, type: Types = Types.Vec, length: Expr | int | None = None) -> OutputRef:
+        """Declare a pipeline output. Returns a symbolic OutputRef.
+
+        Without ``length=`` the output is append-only.  With it, the decoder
+        starts the output as ``length`` zeros, and it is written and read by
+        index.  ``length`` is any expression the decoder can evaluate before
+        its first loop: a literal, the scalar input, or a sample read.
+
+        # Errors
+
+        Raises ``RuntimeError`` when called inside a loop or a ``branch()``
+        arm: an output is declared once, at the top level, and the programs
+        are split at that declaration.  Raises ``ValueError`` for a literal
+        ``length`` of zero or less, and for a ``length`` that reads another
+        output, which still holds its starting zeros when ``length`` is
+        evaluated.
+        """
+        if self._indent > 0:
+            raise RuntimeError(
+                f"problem.output('{name}') is called inside a range() or iter() block; "
+                "declare every output at the top level, outside every loop and branch() arm"
+            )
+        if self._arm_depth > 0:
+            raise RuntimeError(
+                f"problem.output('{name}') is called inside a branch() arm; "
+                "declare every output at the top level, outside every loop and branch() arm"
+            )
         if type != Types.Vec:
             raise TypeError(f"Output '{name}' must be Types.Vec; every pipeline output is a vector")
+        length_expr = None if length is None else coerce(length)
+        if isinstance(length_expr, Literal) and length_expr.value <= 0:
+            raise ValueError(f"Output '{name}' needs a length= of at least 1; got {length_expr.value}")
+        if length_expr is not None:
+            self._reject_output_read_in_length(name, length_expr)
         reg = self._alloc.alloc()
         slot = self._output_slot
         self._output_slot += 1
-        ref = OutputRef(self, slot, reg, name, type)
+        ref = OutputRef(self, slot, reg, name, type, length_expr)
         self._outputs.append(ref)
         self._actions.append(Action("output_decl", {"ref": ref}))
         return ref
+
+    def _reject_output_read_in_length(self, name: str, length: Expr) -> None:
+        """Raise ``ValueError`` if ``length`` reads an output declared earlier.
+
+        Every output's ``length`` is evaluated before the decoder walks any
+        action, so another output still holds only its starting zeros there.
+        """
+        from .compiler import _map_expr
+
+        outputs = {o.reg: o.name for o in self._outputs}
+
+        def leaf(expr: Expr, rw: Callable[[Expr], Expr]) -> Expr | None:
+            if isinstance(expr, VecGetExpr) and expr.vec_reg in outputs:
+                raise ValueError(
+                    f"Output '{name}' has a length= that reads output '{outputs[expr.vec_reg]}'; "
+                    "every length= is evaluated before any output is filled, so it would read 0"
+                )
+            return None
+
+        _map_expr(length, leaf)
 
     # -- Internal recording methods called by ModelRef / OutputRef ----------
 
@@ -810,6 +871,18 @@ class Problem:
                 "output_append",
                 {
                     "output": output,
+                    "value_expr": coerce(value_expr),
+                },
+            )
+        )
+
+    def _record_output_setitem(self, output: OutputRef, index_expr: Expr, value_expr: Expr | int) -> None:
+        self._actions.append(
+            Action(
+                "output_setitem",
+                {
+                    "output": output,
+                    "index_expr": index_expr,
                     "value_expr": coerce(value_expr),
                 },
             )
