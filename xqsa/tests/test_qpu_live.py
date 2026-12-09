@@ -214,7 +214,7 @@ class TestQPUBareQUBO:
         model.set_linear(1, -1)
         model.set_quad(0, 1, 2)
 
-        solver = SolverDWave(num_reads=1, annealing_time=1)
+        solver = SolverDWave(num_reads=10, annealing_time=1)
         result = solver.solve(model)
 
         assert isinstance(result, SolverResult)
