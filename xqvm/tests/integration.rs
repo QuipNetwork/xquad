@@ -4479,3 +4479,305 @@ fn atleastw_reports_the_model_register_not_an_operand() {
         "expected NonBinaryModel, got {err:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// EQUALITY / ATLEAST / ATLEASTW operand registers
+//
+// The three read their `indices` and `coeffs` registers in place, beside the
+// model register they write. These pin what a program can observe of that:
+// which register a type fault names when one register is named twice, that
+// the operand registers are left as they were, and that the result does not
+// depend on where in the register file the three sit.
+// ---------------------------------------------------------------------------
+
+/// Emit a `vec<int>` holding `values` into `reg`.
+fn emit_vec_int(b: &mut InstructionBuilder, reg: Register, values: &[i64]) {
+    b.emit_vec_i(reg);
+    for &v in values {
+        b.emit_push(v).emit_vec_push(reg);
+    }
+}
+
+fn equality_family(model: Register, indices: Register, coeffs: Register) -> [Instruction; 3] {
+    [
+        Instruction::Equality {
+            model,
+            indices,
+            coeffs,
+        },
+        Instruction::AtLeast { model, indices },
+        Instruction::AtLeastW {
+            model,
+            indices,
+            coeffs,
+        },
+    ]
+}
+
+#[test]
+fn equality_family_rejects_a_model_named_as_its_indices_register() {
+    // r0 holds a model and is named as both `model` and `indices`. The
+    // operand vecs are read before the model register is discriminated, so
+    // the fault is r0 failing as a `vec<int>`.
+    let (shared, other) = (Register(0), Register(1));
+    for instr in equality_family(shared, shared, other) {
+        let err = run_err(|b| {
+            b.emit_push(4).emit_bqmx(shared);
+            emit_vec_int(b, other, &[1, 1]);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        });
+        assert!(
+            matches!(
+                err,
+                Error::RegisterType {
+                    reg: 0,
+                    expected: "vec<int>",
+                    got: "model"
+                }
+            ),
+            "{}: got {err:?}",
+            instr.mnemonic()
+        );
+    }
+}
+
+#[test]
+fn equality_family_rejects_a_model_named_as_its_coeffs_register() {
+    let (shared, other) = (Register(0), Register(1));
+    for instr in [
+        Instruction::Equality {
+            model: shared,
+            indices: other,
+            coeffs: shared,
+        },
+        Instruction::AtLeastW {
+            model: shared,
+            indices: other,
+            coeffs: shared,
+        },
+    ] {
+        let err = run_err(|b| {
+            b.emit_push(4).emit_bqmx(shared);
+            emit_vec_int(b, other, &[0, 1]);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        });
+        assert!(
+            matches!(
+                err,
+                Error::RegisterType {
+                    reg: 0,
+                    expected: "vec<int>",
+                    got: "model"
+                }
+            ),
+            "{}: got {err:?}",
+            instr.mnemonic()
+        );
+    }
+}
+
+#[test]
+fn equality_family_rejects_a_vec_named_as_its_model_register() {
+    // The other way round: r0 holds a `vec<int>` and is named as `model` and
+    // as an operand. It passes as an operand, the charge is paid, and it then
+    // fails as a model.
+    let (shared, other) = (Register(0), Register(1));
+    let instrs = equality_family(shared, shared, other).into_iter().chain([
+        Instruction::Equality {
+            model: shared,
+            indices: other,
+            coeffs: shared,
+        },
+        Instruction::AtLeastW {
+            model: shared,
+            indices: other,
+            coeffs: shared,
+        },
+    ]);
+    for instr in instrs {
+        let err = run_err(|b| {
+            emit_vec_int(b, shared, &[0, 1]);
+            emit_vec_int(b, other, &[0, 1]);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        });
+        assert!(
+            matches!(
+                err,
+                Error::RegisterType {
+                    reg: 0,
+                    expected: "model",
+                    got: "vec<int>"
+                }
+            ),
+            "{}: got {err:?}",
+            instr.mnemonic()
+        );
+    }
+}
+
+#[test]
+fn equality_and_atleastw_accept_one_register_as_indices_and_coeffs() {
+    // Naming one register twice reads it twice: the result is the one two
+    // registers holding the same vec give.
+    let values = [0, 2, 3];
+    let (model, first, second) = (Register(0), Register(1), Register(2));
+    let build = |indices: Register, coeffs: Register, weighted: bool| {
+        run(|b| {
+            b.emit_push(4).emit_bqmx(model);
+            emit_vec_int(b, first, &values);
+            emit_vec_int(b, second, &values);
+            b.emit_push(2).emit_push(3);
+            b.emit(if weighted {
+                Instruction::AtLeastW {
+                    model,
+                    indices,
+                    coeffs,
+                }
+            } else {
+                Instruction::Equality {
+                    model,
+                    indices,
+                    coeffs,
+                }
+            });
+            b.emit_halt();
+        })
+    };
+    for weighted in [false, true] {
+        let shared = build(first, first, weighted);
+        let separate = build(first, second, weighted);
+        assert!(matches!(shared.register(0), RegVal::Model(_)));
+        assert_eq!(
+            shared.register(0),
+            separate.register(0),
+            "weighted={weighted}"
+        );
+        assert_eq!(shared.steps(), separate.steps(), "weighted={weighted}");
+        assert_eq!(
+            shared.memory_used(),
+            separate.memory_used(),
+            "weighted={weighted}"
+        );
+    }
+}
+
+#[test]
+fn equality_family_leaves_its_operand_registers_as_they_were() {
+    let (model, indices, coeffs) = (Register(0), Register(1), Register(2));
+    let idx = [0, 1, 3];
+    let weights = [2, 1, 4];
+    let unchanged = |vm: &Vm, what: &str| {
+        assert_eq!(vm.register(1), &RegVal::VecInt(idx.to_vec()), "{what}");
+        assert_eq!(vm.register(2), &RegVal::VecInt(weights.to_vec()), "{what}");
+    };
+    for instr in equality_family(model, indices, coeffs) {
+        let program = |b: &mut InstructionBuilder, size: i64| {
+            b.emit_push(size).emit_bqmx(model);
+            emit_vec_int(b, indices, &idx);
+            emit_vec_int(b, coeffs, &weights);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        };
+
+        // A completed expansion.
+        let (vm, result) = run_with_memory_limit(1 << 30, |b| program(b, 4));
+        result.expect("vm run");
+        unchanged(&vm, instr.mnemonic());
+
+        // A charge the budget cannot pay: 128 bytes cover the model and the
+        // six VECPUSHes and not the expansion.
+        let (vm, result) = run_with_memory_limit(128, |b| program(b, 4));
+        assert!(
+            matches!(result, Err(Error::MemoryLimitExceeded { .. })),
+            "{}: got {result:?}",
+            instr.mnemonic()
+        );
+        unchanged(&vm, instr.mnemonic());
+    }
+
+    // A fault after the charge and the model borrow: index 3 is outside a
+    // three-variable model. EQUALITY would grow the model to hold it, so
+    // only the other two are run.
+    for instr in [
+        Instruction::AtLeast { model, indices },
+        Instruction::AtLeastW {
+            model,
+            indices,
+            coeffs,
+        },
+    ] {
+        let (vm, result) = run_with_memory_limit(1 << 30, |b| {
+            b.emit_push(3).emit_bqmx(model);
+            emit_vec_int(b, indices, &idx);
+            emit_vec_int(b, coeffs, &weights);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        });
+        assert!(
+            matches!(result, Err(Error::IndexOutOfBounds { index: 3, .. })),
+            "{}: got {result:?}",
+            instr.mnemonic()
+        );
+        unchanged(&vm, instr.mnemonic());
+    }
+}
+
+#[test]
+fn equality_family_does_not_depend_on_where_its_registers_sit() {
+    // The model at the bottom of the register file, at the top, and between
+    // its two operands.
+    let placements = [
+        (Register(0), Register(254), Register(255)),
+        (Register(255), Register(0), Register(1)),
+        (Register(1), Register(0), Register(2)),
+        (Register(1), Register(2), Register(0)),
+    ];
+    for kind in 0..3usize {
+        let models: Vec<RegVal> = placements
+            .iter()
+            .map(|&(model, indices, coeffs)| {
+                let instr = equality_family(model, indices, coeffs)
+                    .into_iter()
+                    .nth(kind)
+                    .expect("three opcodes");
+                let vm = run(|b| {
+                    b.emit_push(4).emit_bqmx(model);
+                    emit_vec_int(b, indices, &[0, 1, 3]);
+                    emit_vec_int(b, coeffs, &[2, 1, 4]);
+                    b.emit_push(1).emit_push(5).emit(instr).emit_halt();
+                });
+                vm.register(model.slot()).clone()
+            })
+            .collect();
+        let first = models.first().expect("four placements");
+        assert!(matches!(first, RegVal::Model(_)));
+        for other in &models {
+            assert_eq!(first, other, "opcode {kind}");
+        }
+    }
+}
+
+#[test]
+fn atleast_is_atleastw_with_unit_weights() {
+    // ATLEAST applies the unit weight without building a vec of ones; the
+    // model it leaves is the one ATLEASTW leaves when handed that vec.
+    // `k = 1` of three needs two slack variables and `k = 3` needs none.
+    let (model, indices, coeffs) = (Register(0), Register(1), Register(2));
+    for k in [1, 2, 3] {
+        let build = |instr: Instruction| {
+            run(|b| {
+                b.emit_push(4).emit_bqmx(model);
+                emit_vec_int(b, indices, &[0, 2, 3]);
+                emit_vec_int(b, coeffs, &[1, 1, 1]);
+                b.emit_push(k).emit_push(7).emit(instr).emit_halt();
+            })
+        };
+        let unit = build(Instruction::AtLeast { model, indices });
+        let weighted = build(Instruction::AtLeastW {
+            model,
+            indices,
+            coeffs,
+        });
+        assert_eq!(unit.register(0), weighted.register(0), "k={k}");
+        assert_eq!(unit.steps(), weighted.steps(), "k={k}");
+        assert_eq!(unit.memory_used(), weighted.memory_used(), "k={k}");
+    }
+}
