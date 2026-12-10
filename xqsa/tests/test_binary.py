@@ -45,8 +45,6 @@ from xqsa.errors import (
 )
 from xqsa.solvers import SolverCPU
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stub binary relies on a shebang")
-
 QUIP_CPU_SA_CAPS: dict[str, Any] = {
     "supportedKinds": ["ISING_SAMPLE", "ISING_GENERATE"],
     "maxNodes": 100000,
@@ -125,7 +123,12 @@ def make_stub(
     reads: list[dict[str, Any]] | None = None,
     stdout: str | None = None,
 ) -> Path:
-    """Write a stub solver binary into ``tmp_path`` and return its path."""
+    """Write a stub solver binary into ``tmp_path`` and return its path.
+
+    POSIX runs the script through its shebang. Windows ignores a shebang, so
+    there the script sits beside a ``.cmd`` wrapper that hands it to the same
+    interpreter, and the wrapper is the binary.
+    """
     config = {
         "caps": caps,
         "caps_exit": caps_exit,
@@ -136,8 +139,14 @@ def make_stub(
         "reads": reads,
     }
     (tmp_path / "stub.json").write_text(json.dumps(config))
+    script = _STUB.format(python=sys.executable)
+    if sys.platform == "win32":
+        (tmp_path / "solver.py").write_text(script)
+        path = tmp_path / "solver.cmd"
+        path.write_text(f'@"{sys.executable}" "%~dp0solver.py" %*\n@exit /b %ERRORLEVEL%\n')
+        return path
     path = tmp_path / "solver"
-    path.write_text(_STUB.format(python=sys.executable))
+    path.write_text(script)
     path.chmod(0o755)
     return path
 
@@ -191,7 +200,9 @@ class TestConstruction:
     def test_capabilities_timeout(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("xqsa.binary._CAPABILITIES_TIMEOUT", 0.5)
         with pytest.raises(SolverUnavailableError, match="did not finish within 0.5 s"):
-            BinaryImplementation(make_stub(tmp_path, caps_sleep=30))
+            # On Windows the timeout kills the .cmd wrapper, not the interpreter under it, and the
+            # runner then waits for that to let go of its pipes: the sleep is how long the test takes.
+            BinaryImplementation(make_stub(tmp_path, caps_sleep=3))
 
     def test_missing_binary(self, tmp_path: Path) -> None:
         with pytest.raises(SolverUnavailableError, match="cannot start") as excinfo:

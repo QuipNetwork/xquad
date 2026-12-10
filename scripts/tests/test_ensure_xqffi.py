@@ -34,6 +34,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,8 @@ def bindir(tmp_path: Path) -> Path:
 def _run(
     repo: Path, bindir: Path, *args: str, create: bool = False, status: int = 0
 ) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     env = dict(os.environ)
     env["PATH"] = str(bindir)
     env["UV_LOG"] = str(repo.parent / "uv.log")

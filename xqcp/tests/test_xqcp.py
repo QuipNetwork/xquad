@@ -303,9 +303,9 @@ class TestTSPPipeline:
         tsp_dir = pathlib.Path(__file__).parent / "fixtures" / "tsp"
 
         # Load hand-written programs
-        hw_enc = (tsp_dir / "encoder.xqasm").read_text()
-        hw_ver = (tsp_dir / "verifier.xqasm").read_text()
-        hw_dec = (tsp_dir / "decoder.xqasm").read_text()
+        hw_enc = (tsp_dir / "encoder.xqasm").read_text(encoding="utf-8")
+        hw_ver = (tsp_dir / "verifier.xqasm").read_text(encoding="utf-8")
+        hw_dec = (tsp_dir / "decoder.xqasm").read_text(encoding="utf-8")
 
         # Load CP-generated programs
         problem = build_tsp_problem()
@@ -495,9 +495,9 @@ class TestMaxCutPipeline:
         maxcut_dir = pathlib.Path(__file__).parent / "fixtures" / "maxcut"
 
         # Load hand-written programs
-        hw_enc = (maxcut_dir / "encoder.xqasm").read_text()
-        hw_ver = (maxcut_dir / "verifier.xqasm").read_text()
-        hw_dec = (maxcut_dir / "decoder.xqasm").read_text()
+        hw_enc = (maxcut_dir / "encoder.xqasm").read_text(encoding="utf-8")
+        hw_ver = (maxcut_dir / "verifier.xqasm").read_text(encoding="utf-8")
+        hw_dec = (maxcut_dir / "decoder.xqasm").read_text(encoding="utf-8")
 
         # Load CP-generated programs
         problem = build_maxcut_problem()

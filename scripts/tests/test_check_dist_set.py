@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -72,6 +73,8 @@ def make_dir(tmp_path: Path, names: list[str]) -> Path:
 
 
 def run(bash: str, *args: str | Path) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     return subprocess.run(
         [bash, str(SCRIPT), *map(str, args)],
         capture_output=True,

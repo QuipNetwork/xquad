@@ -74,18 +74,33 @@ def test_sigint_stops_an_unbounded_run(tmp_path: Path) -> None:
     src.write_text(".0: NOP\nJUMP .0\n")
     trace = tmp_path / "trace.txt"
     args = ["vm", "run", "--text", "--unlimited-steps", "--trace", "--trace-file", str(trace), str(src)]
-    # SIG_DFL in the child, so Python installs its own handler there even if pytest inherited an ignore.
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "xquad", *args],
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
-    )
+    if sys.platform == "win32":
+        # Windows has no SIGINT to send; a console Ctrl-C is what a user's keypress raises. It goes to a whole
+        # process group, so the child gets its own, and a new group starts with Ctrl-C ignored: the child turns
+        # it back on before the CLI starts, the counterpart of SIG_DFL below.
+        code = (
+            "import ctypes, runpy, sys\n"
+            "ctypes.windll.kernel32.SetConsoleCtrlHandler(None, 0)\n"
+            f"sys.argv = ['xquad', *{args!r}]\n"
+            "runpy.run_module('xquad', run_name='__main__')\n"
+        )
+        proc = subprocess.Popen([sys.executable, "-c", code], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        # Off POSIX the CLI cannot die of the signal, so Click reports the interrupt: "Aborted!", status 1.
+        interrupt, status = signal.CTRL_C_EVENT, 1
+    else:
+        # SIG_DFL in the child, so Python installs its own handler there even if pytest inherited an ignore.
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "xquad", *args],
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        )
+        interrupt, status = signal.SIGINT, -signal.SIGINT
     try:
         # A trace on disk means the VM is running, so the CLI has already swapped the handler.
         deadline = time.monotonic() + 30
         while not (trace.exists() and trace.stat().st_size) and time.monotonic() < deadline:
             time.sleep(0.01)
-        proc.send_signal(signal.SIGINT)
-        assert proc.wait(timeout=5) == -signal.SIGINT
+        proc.send_signal(interrupt)
+        assert proc.wait(timeout=5) == status
     finally:
         proc.kill()
         proc.wait()

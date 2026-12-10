@@ -80,6 +80,16 @@ def virtual_clock(request, monkeypatch):
     yield sleeps
 
 
+def set_home(monkeypatch, home: Path) -> None:
+    """Make ``home`` what ``Path.home()`` and ``~`` resolve to on every platform.
+
+    POSIX reads ``HOME``; Windows reads ``USERPROFILE`` and ignores ``HOME``.
+    Setting one alone leaves the other platform on the real home directory.
+    """
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
 @pytest.fixture(autouse=True)
 def isolated_home(request, monkeypatch, tmp_path_factory):
     """Keep every unit test away from the real ``~/.quip`` and any ``.quip/`` above the repo.
@@ -91,7 +101,7 @@ def isolated_home(request, monkeypatch, tmp_path_factory):
     if request.module.__name__.endswith("test_live"):
         return
     root = tmp_path_factory.mktemp("isolated")
-    monkeypatch.setenv("HOME", str(root / "home"))
+    set_home(monkeypatch, root / "home")
     monkeypatch.chdir(root)
 
 
@@ -128,7 +138,7 @@ def seed_signer(monkeypatch):
 
 @pytest.fixture
 def quip_home(monkeypatch, tmp_path):
-    """Point ``HOME`` at a temporary directory and work in a project below it.
+    """Point the home directory at a temporary directory and work in a project below it.
 
     Returns ``(home, project)``; the working directory is ``project``, which
     has no ``.quip/`` yet.
@@ -136,7 +146,7 @@ def quip_home(monkeypatch, tmp_path):
     home = tmp_path / "home"
     project = home / "work" / "proj"
     project.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    set_home(monkeypatch, home)
     assert Path.home() == home
     monkeypatch.chdir(project)
     for name in ("QUIP_SIGNER_SEED", "QUIP_KEYSTORE"):

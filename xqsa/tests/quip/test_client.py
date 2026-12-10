@@ -67,6 +67,7 @@ from xqsa.quip.codec import (
 )
 from xqsa.quip.resolution import ResolutionSingleBest, ResolutionTopNEqual, ResolutionTopNWeighted
 from xqsa.solver import SolverResult
+from xqsa.tests.quip.conftest import set_home
 
 # ---------------------------------------------------------------------------
 # Shared fixtures: small, hand-checkable topologies
@@ -1349,10 +1350,10 @@ class TestSolverQuipConstruction:
 
     @staticmethod
     def _install_with_home(monkeypatch, tmp_path) -> MagicMock:
-        """Install the fakes with ``HOME`` at ``tmp_path``; return ``HybridSigner``."""
+        """Install the fakes with the home directory at ``tmp_path``; return ``HybridSigner``."""
         _install(monkeypatch, _default_iface())
         _clear_quip_env(monkeypatch)
-        monkeypatch.setenv("HOME", str(tmp_path))
+        set_home(monkeypatch, tmp_path)
         from xqsa.quip import signing as quip_signing
 
         fake = sys.modules["quip_signer"]

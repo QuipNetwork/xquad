@@ -43,6 +43,21 @@ def _files(root: Path) -> set[Path]:
     return {path for path in root.rglob("*")}
 
 
+def _link_directory(link: Path, target: Path) -> None:
+    """Make ``link`` a directory link to ``target``.
+
+    A symlink on POSIX. Windows only lets an elevated or Developer Mode
+    account create one, so there it is a junction, which any account may
+    create and which resolves to its target the same way.
+    """
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target)
+
+
 def _keystore(path: Path, **fields) -> None:
     raw = {
         "version": 1,
@@ -128,7 +143,8 @@ class TestCreate:
         raw = json.loads(account.path.read_text())
         assert raw["master_seed_hex"] == SEED_A
         assert raw["account_id_hex"] == "0x" + account.account_id.hex()
-        assert account.path.stat().st_mode & 0o777 == 0o600
+        if os.name == "posix":  # Windows has no owner-only mode bits: stat reports 0o666 for any writable file.
+            assert account.path.stat().st_mode & 0o777 == 0o600
 
     def test_fresh_seeds_differ(self, quip_home) -> None:
         assert create_account("a", level="user").account_id != create_account("b", level="user").account_id
@@ -393,6 +409,7 @@ class TestEdgeCases:
         assert source.step == "default"
         assert "version 2 not supported" in source.problem
 
+    @pytest.mark.skipif(os.name == "nt", reason="Windows refuses to remove a process's working directory")
     def test_deleted_working_directory_has_no_project(self, quip_home, monkeypatch, tmp_path) -> None:
         gone = tmp_path / "gone"
         gone.mkdir()
@@ -450,7 +467,7 @@ class TestEdgeCases:
         home, project = quip_home
         create_account("a", level="user")
         (home / ".quip" / "config.toml").write_text('account = "a"\n')
-        (project / ".quip").symlink_to(home / ".quip")
+        _link_directory(project / ".quip", home / ".quip")
         resolution = resolve_accounts()
         assert [(a.name, a.level) for a in resolution.accounts] == [("a", "user")]
         assert resolution.in_effect.step == "user"

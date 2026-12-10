@@ -31,6 +31,7 @@ the guard made of the trailer.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -83,6 +84,8 @@ def run_guard(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     otherwise supply the base and source-branch shas and change which
     range the guard scans.
     """
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     base = {
         "PATH": "/usr/bin:/bin:/usr/local/bin",
         "HOME": str(repo),

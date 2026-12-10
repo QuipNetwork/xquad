@@ -38,7 +38,10 @@ hook.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOOK = REPO_ROOT / ".githooks" / "commit-msg"
@@ -55,6 +58,8 @@ def write_message(tmp_path: Path, body: str) -> Path:
 
 def run_hook(msg_file: Path) -> subprocess.CompletedProcess[str]:
     """Invoke the hook against `msg_file` and return the completed process."""
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     return subprocess.run(
         ["bash", str(HOOK), str(msg_file)],
         cwd=str(REPO_ROOT),

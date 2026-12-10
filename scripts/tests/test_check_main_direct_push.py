@@ -25,7 +25,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check-main-direct-push.sh"
 
@@ -76,6 +79,8 @@ def released_repo(tmp_path: Path) -> tuple[Path, str]:
 
 
 def run_push(repo: Path, before: str, **overrides: str) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     env = {**os.environ, "CI_COMMIT_BRANCH": "main", "CI_COMMIT_BEFORE_SHA": before, **overrides}
     for name in ("CI_MERGE_REQUEST_IID", "CI_PROJECT_PATH"):
         if name not in overrides:

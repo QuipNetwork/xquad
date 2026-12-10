@@ -61,7 +61,7 @@ def test_emit_write_creates_parent_and_reports_path(tmp_path, capsys):
     assert emit([target], repo_root=tmp_path, check=False) == 0
 
     assert target.path.read_text(encoding="utf-8") == "content\n"
-    assert capsys.readouterr().out == "wrote nested/page.md\n"
+    assert capsys.readouterr().out == f"wrote {Path('nested', 'page.md')}\n"  # the platform's separator.
 
 
 def test_emit_check_reports_every_stale_target(tmp_path, capsys):

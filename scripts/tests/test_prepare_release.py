@@ -173,6 +173,8 @@ class Repo:
     """A bare remote with one release branch, and a detached CI-style checkout of it."""
 
     def __init__(self, tmp_path: Path, branch: str, version: str, locks: str | None = None) -> None:
+        if sys.platform == "win32":
+            pytest.skip("stubs make, cargo and uv as shell scripts on a POSIX PATH; native Windows runs neither")
         self.branch = branch
         self.remote = tmp_path / "remote.git"
         seed = tmp_path / "seed"
@@ -393,7 +395,8 @@ def test_the_push_remote_carries_the_token_and_output_never_does(capsys: pytest.
     assert remote == "https://oauth2:glpat-s3cr%2Ft@gitlab.example/group/xquad.git"
 
     pr._SECRETS.extend(["glpat-s3cr/t", "glpat-s3cr%2Ft"])
-    pr._run(["echo", remote], Path.cwd())
+    # The interpreter rather than `echo`, which Windows has only as a shell builtin.
+    pr._run([sys.executable, "-c", "import sys; print(sys.argv[1])", remote], Path.cwd())
 
     out = capsys.readouterr().out
     assert "s3cr" not in out

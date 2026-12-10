@@ -34,6 +34,7 @@ merging and finding out.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,8 @@ def run_guard(repo: Path, *args: str, **env: str) -> subprocess.CompletedProcess
     this suite's own CI job is a merge request pipeline, which would
     otherwise supply three of them.
     """
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     base = {
         "PATH": "/usr/bin:/bin:/usr/local/bin",
         "HOME": str(repo),

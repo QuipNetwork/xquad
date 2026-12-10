@@ -49,6 +49,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -109,6 +110,8 @@ def run_script(page: Path, path: str, **env: str) -> subprocess.CompletedProcess
     on the stub's verdict rather than on the state of the tree. HOME is the
     page's directory, so the Vale cache starts empty in every case.
     """
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     return subprocess.run(
         ["bash", str(SCRIPT), str(page)],
         env={"PATH": path, "HOME": str(page.parent), **env},

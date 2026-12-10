@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -91,6 +92,8 @@ def stub_path(tmp_path: Path) -> Path:
 
 
 def _run(bindir: Path, cargo_home: Path) -> subprocess.CompletedProcess[str]:
+    if sys.platform == "win32":
+        pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     env = dict(os.environ)
     env["PATH"] = str(bindir)
     env["CARGO_HOME"] = str(cargo_home)

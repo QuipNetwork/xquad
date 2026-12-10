@@ -19,7 +19,11 @@
 
 from __future__ import annotations
 
-import scale_sweep
+import pytest
+
+pytest.importorskip("resource", reason="scale_sweep caps its children with the POSIX-only resource module")
+
+import scale_sweep  # noqa: E402 -- after the guard that skips where it cannot be imported.
 
 
 def test_adapters_registry_has_maxcut_and_tsp():
