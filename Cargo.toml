@@ -8,7 +8,13 @@ members = [
 ]
 # fixtures/pallet-xqvm is a standalone workspace (heavy polkadot-sdk git dep);
 # excluded so it does not inflate main workspace build times.
-exclude = [ "fixtures/pallet-xqvm" ]
+#
+# .uv-cache is where CI points UV_CACHE_DIR, inside the checkout so that the
+# job cache can hold it. uv unpacks a source distribution there before
+# building it, and a Rust one (quip-signer on Windows, which has no wheel)
+# then sits under this manifest: without the exclusion cargo walks up, finds
+# this workspace, and refuses the build because the package is not a member.
+exclude = [ ".uv-cache", "fixtures/pallet-xqvm" ]
 
 [workspace.package]
 repository = "https://gitlab.com/quip.network/xquad"
