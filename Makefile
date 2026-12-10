@@ -659,6 +659,11 @@ test-miri: deps-miri
 # deselect them or they would run unconfigured in CI.
 # The real quip-cpu-sa binary tests (quip_cpu) are deselected too; run them on
 # their own with `-m quip_cpu` and XQSA_QUIP_CPU_SA set.
+#
+# scripts/run-windows-tests.ps1 repeats this recipe's paths and marker
+# expression, and test-quip-sign's, for Windows, which has no make.
+# scripts/tests/test_run_windows_tests.py fails when they differ, so change
+# the script in the same commit as either recipe.
 test-py: deps-py
 	uv run --no-sync pytest xqcp/tests xqsa/tests xquad/tests scripts/tests -m "not cuda and not qpu and not metal and not quip and not quip_cpu"
 

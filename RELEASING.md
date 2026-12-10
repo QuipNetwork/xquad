@@ -287,7 +287,12 @@ are given after the bump has landed.
 The template splits its checklist in two. Boxes under "Checked by CI"
 name the job that proves them, and are ticked from that job's result.
 Boxes under "Checked by a person" are judgements or actions at merge
-time, and an agent never ticks them. The "Release notes preview" slot
+time, and an agent never ticks them. One box under "Checked by CI" has
+no counterpart on the tag: `test:windows` is green. The tag pipeline's
+publish chain does not wait on that job, because it runs on a single
+Windows machine and a release uploads nothing built for Windows, so
+this merge request's pipeline is where a release is checked on Windows.
+The "Release notes preview" slot
 takes the output of `make changelog-release VERSION=vX.Y.Z`.
 
 **Merge it without squashing.** A squashed release loses every commit

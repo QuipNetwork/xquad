@@ -40,6 +40,12 @@ not from a local run.
 - [ ] `release:validate` is green
       <!-- Evidence: the job itself, on this merge request's latest
            pipeline. -->
+- [ ] `test:windows` is green
+      <!-- Evidence: the job itself, on this merge request's latest
+           pipeline. Nothing in the tag pipeline waits on it, so this box
+           is the Windows check for the release. If the job is absent,
+           XQUAD_WINDOWS_SUITE is set to "off": leave the box clear and
+           say so, since no pipeline has then tested Windows. -->
 
 ## Checked by a person
 

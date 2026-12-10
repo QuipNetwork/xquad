@@ -1,16 +1,20 @@
 # Test phase -- does the workspace do what it should when actually
 # executed? Rust unit/integration/doc tests, the Python test
 # suite, the Quip signing-layer tests, the WASM no_std correctness tests,
-# and the Substrate FRAME pallet fixture -- see setup.yml's verify-vs-test
-# header for what makes these `test` jobs rather than `verify` jobs.
+# the Substrate FRAME pallet fixture, and the Python suite on native
+# Windows -- see setup.yml's verify-vs-test header for what makes these
+# `test` jobs rather than `verify` jobs.
 #
-# All five jobs carry `needs: []` and start at t=0 alongside every
+# All six jobs carry `needs: []` and start at t=0 alongside every
 # `verify:*` job -- verify and test are peers, not a chain. See
 # setup.yml's "Dependency gating" section for the full topology and why
-# hardware:* waits on all eleven of them.
+# hardware:* waits on eleven of the twelve: every one but `test:windows`.
 #
-# Three of the five run on every pipeline. `test:wasm` and `test:substrate`
-# are path-gated -- see the "Path gating" section immediately below.
+# Three of the six run on every pipeline. `test:wasm`, `test:substrate`
+# and `test:windows` are path-gated -- see the "Path gating" section
+# immediately below. The first two are gated for what they cost;
+# `test:windows` is gated for the runner it needs, and its own comment at
+# the bottom of this file says how its gate differs.
 #
 # Templates and shared script fragments (`.rust`, `.python`, `.fragments`,
 # ...) live in .gitlab/ci/setup.yml, included first by the root
@@ -20,11 +24,15 @@
 # Path gating
 # ---------------------------------------------------------------------------
 #
-# `test:wasm` and `test:substrate` are the only two jobs in this file that
-# do not run on every pipeline. Each is gated on `rules: changes:` against
-# one of the path lists below.
+# `test:wasm`, `test:substrate` and `test:windows` are the three jobs in
+# this file that do not run on every pipeline. Each is gated on `rules:
+# changes:` against one of the path lists below. This section argues the
+# first two; `test:windows` shares the four clauses and the anchor
+# mechanism, and argues its own list and its own reason in the comment
+# above the job.
 #
-# WHY THESE TWO AND ONLY THESE TWO. They are the most expensive jobs here
+# WHY THESE TWO ON COST, AND ONLY THESE TWO. They are the most expensive
+# jobs on the Docker runners
 # (25m and 40m of cold-cache headroom, against 20-25m for everything else)
 # and the two with the narrowest input footprint: each builds one crate
 # (`xqvm`) into one fixture and nothing else. Every other job in this file
@@ -162,6 +170,34 @@
         - Makefile
         - xqvm/**/*
         - fixtures/pallet-xqvm/**/*
+        - .gitlab-ci.yml
+        - .gitlab/ci/setup.yml
+        - .gitlab/ci/test.yml
+    # See test:windows' comment for why a list this wide is still worth
+    # writing. It names what the job builds and what the suite imports or
+    # reads, and so leaves out docs/, spec/, fixtures/, the root markdown
+    # files and the other CI files.
+    windows: &windows-paths
+        - Cargo.toml
+        - Cargo.lock
+        - rust-toolchain.toml
+        - .cargo/config.toml
+        - pyproject.toml
+        - uv.lock
+        # scripts/run-windows-tests.ps1 reads UV_VERSION from it, and
+        # scripts/tests holds the script's test selection to the
+        # test-py and test-quip-sign recipes.
+        - Makefile
+        # The three crates `uv sync` compiles into xqffi.
+        - xqvm/**/*
+        - xqasm/**/*
+        - xqffi/**/*
+        - xqcp/**/*
+        - xqsa/**/*
+        - xquad/**/*
+        # The script itself, and scripts/tests, which the suite runs.
+        - scripts/**/*
+        - examples/**/*
         - .gitlab-ci.yml
         - .gitlab/ci/setup.yml
         - .gitlab/ci/test.yml
@@ -315,3 +351,138 @@ test:substrate:
         - !reference [.fragments, cargo-path]
     script:
         - make -k test-substrate-fixture
+
+# The non-hardware Python suite on native Windows (QUI-2641): what
+# `make test-py` and `make test-quip-sign` run, through
+# scripts/run-windows-tests.ps1, because Windows has no `make`. The same
+# script is the entry point on a contributor's Windows machine. It is the
+# job behind the statement in the README and the book that native Windows
+# is tested in CI.
+#
+# `hopper` is ONE machine, not a pool: the group's only Windows runner,
+# shared with other projects. Three decisions follow from that.
+#
+#   * IT FAILS HARD, AND NOTHING WAITS ON IT. There is no `allow_failure`:
+#     a job that only turns the pipeline orange is a job nobody reads, and
+#     a red run here blocks the merge request it ran on. But it is left
+#     out of `.needs-gates` (setup.yml) on purpose, so hardware:*, docs:*
+#     and release:validate do not wait on it. The hardware gate exists so
+#     that scarce runners are not spent on code that does not build, which
+#     test:rust and test:python already establish; putting a fourth scarce
+#     machine in front of the other three would add a stall and no proof.
+#     On a tag that means the publish chain does not wait on `hopper`
+#     either. Windows gets no binary artefact from a release (it installs
+#     from the sdist), so a red or stuck job here invalidates nothing the
+#     tag uploads; it turns the tag pipeline red after the fact, and
+#     RELEASING.md asks for a green run before the release is merged.
+#     Moving it into the gate later is one `optional: true` entry in each
+#     list.
+#   * IT IS PATH-GATED, FOR THE RUNNER AND NOT FOR THE COST. The "Path
+#     gating" section says there is no honest path list for a
+#     whole-workspace check, and `windows-paths` is accordingly most of
+#     the tree. What the gate buys is narrower than for the fixture jobs
+#     and still worth having: the project merges only on a green
+#     pipeline, so every pipeline that contains this job depends on one
+#     machine being up. With the gate, a merge request that touches only
+#     docs, the spec, the book or the other CI files neither queues on
+#     `hopper` nor waits for it. The four clauses are test:wasm's, for
+#     the reasons given there: unconditional on tags and protected refs,
+#     so a wrong list costs a late signal on `main`.
+#   * THERE IS A SWITCH FOR WHEN `hopper` IS DOWN. Set the project CI/CD
+#     variable XQUAD_WINDOWS_SUITE to "off" and the job is not created
+#     anywhere, tags included. Without it an outage would hold every code
+#     merge request pending until a commit removed the job. Whoever sets
+#     it removes it when the machine is back: while it is set, nothing
+#     tests Windows and nothing says so.
+#
+# `hopper` is a shell executor running Windows PowerShell 5.1, so `image:`
+# is ignored and the toolchain is whatever the job provisions. The script
+# does that: the uv the Makefile pins, Python 3.13 through uv, rustup with
+# the toolchain rust-toolchain.toml names. It does not install the MSVC
+# build tools rustc links with; the host has to carry those. It runs as
+# its own `powershell -File` process because a job script line that calls
+# a failing native command does not reliably fail a 5.1 job, while `-File`
+# exits non-zero on the first error the script raises.
+#
+# One sync with the `quip` extra and two pytest runs, not the two jobs
+# Linux has. test:python and test:quip are separate so that the suite is
+# also proven without the extra, which is not a platform question and
+# need not be asked twice. The signing tests need their own run because
+# they carry the `quip` marker, which the standard expression deselects
+# even with the extra installed. There are no Windows wheels of xqffi or
+# quip-signer, so both compile from source here.
+#
+# UV_PYTHON_PREFERENCE=only-managed keeps uv off any Python the host
+# carries (the runner puts a venv of its own on PATH), and
+# UV_PYTHON_INSTALL_DIR puts the one uv downloads inside the build
+# directory. With the root CARGO_HOME that leaves one thing written
+# outside it: the toolchain rustup installs under the runner account's
+# own .rustup when the host has no rustup, as hardware:metal does on a
+# Mac. The script gives pytest a throwaway home and deletes it.
+#
+# The cache is this job's own, under a `windows` prefix: a Windows
+# `target/` or uv cache must never reach a Linux job, nor the reverse.
+# The runners share no cache server (setup.yml's "Job timeouts" section),
+# which usually makes a cache a matter of luck; here the only runner that
+# can take the job is the one that wrote the cache, so after the first
+# run it hits every time until a lock file changes. This job is the sole
+# writer of both entries.
+test:windows:
+    stage: test
+    tags: [windows, x86_64]
+    needs:
+        - job: dependency-gate
+          optional: true
+    rules:
+        - if: $XQUAD_WINDOWS_SUITE == "off"
+          when: never
+        - if: $CI_COMMIT_TAG
+        - if: $CI_COMMIT_REF_PROTECTED == "true"
+        - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+          changes:
+              paths: *windows-paths
+        - if: $CI_COMMIT_BRANCH
+          changes:
+              paths: *windows-paths
+              compare_to: refs/heads/main
+    # 60m: no run data. A cold run downloads Python, may install a Rust
+    # toolchain, compiles xqvm + xqasm + pyo3 and quip-signer, and then
+    # runs some 2300 tests, on a machine that has never built this
+    # workspace. See setup.yml's "Job timeouts" section; revisit once a
+    # run has put a number on it.
+    timeout: 60m
+    variables:
+        UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
+        UV_PYTHON_INSTALL_DIR: "${CI_PROJECT_DIR}/.uv-python"
+        UV_PYTHON_PREFERENCE: only-managed
+    cache:
+        - key:
+              prefix: "windows"
+              files:
+                  - Cargo.lock
+          paths:
+              - .cargo/registry/
+              - .cargo/git/
+              # The rustup proxies, when the script had to install rustup.
+              - .cargo/bin/
+              - target/
+        - key:
+              prefix: "windows"
+              files:
+                  - uv.lock
+                  - pyproject.toml
+          paths:
+              - .uv-cache/
+              - .uv-python/
+    script:
+        - powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows
+        - if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    # `when: always` because the failed run is the one whose report is
+    # wanted: GitLab lists the failing tests on the pipeline's Tests tab.
+    artifacts:
+        when: always
+        paths:
+            - junit-windows/
+        reports:
+            junit: junit-windows/*.xml
+        expire_in: 1 week

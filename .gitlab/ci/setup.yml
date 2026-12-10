@@ -541,19 +541,27 @@
 # The five phases are a deliberate gating topology, not five stages that
 # merely happen to run one after another:
 #
-#   verify:*, test:*  -- all eleven jobs carry `needs: []` and start at
+#   verify:*, test:*  -- all twelve jobs carry `needs: []` and start at
 #                         t=0. verify and test are peers, not a chain --
 #                         test does NOT wait for verify to pass first.
-#                         Eight of the eleven are created on every
-#                         pipeline; test:wasm, test:substrate and
-#                         verify:substrate-deny are path-gated and may be
-#                         absent -- see test.yml's "Path gating" section
-#                         and verify:substrate-deny's comment.
+#                         Eight of the twelve are created on every
+#                         pipeline; test:wasm, test:substrate,
+#                         test:windows and verify:substrate-deny are
+#                         path-gated and may be absent -- see test.yml's
+#                         "Path gating" section and
+#                         verify:substrate-deny's comment.
 #   hardware:*        -- each of the three jobs needs every verify:* and
-#                         test:* job. Real hardware -- a GPU, a metered
-#                         D-Wave QPU token, a macOS box -- is scarce and/or
-#                         billed, so nothing touches it before the code is
-#                         known to compile and pass its own test suite.
+#                         test:* job except test:windows. Real hardware
+#                         -- a GPU, a metered D-Wave QPU token, a macOS
+#                         box -- is scarce and/or billed, so nothing
+#                         touches it before the code is known to compile
+#                         and pass its own test suite. test:windows is
+#                         in neither list below: it runs on the group's
+#                         one Windows machine, and a fourth scarce
+#                         runner in front of the other three would add
+#                         a stall without adding that proof. Its comment
+#                         in test.yml has the whole argument, including
+#                         what that means on a tag.
 #   docs:*, release:validate -- gated behind verify + test + hardware.
 #                         Docs and release:validate start together, rather
 #                         than docs waiting on release or vice versa; the

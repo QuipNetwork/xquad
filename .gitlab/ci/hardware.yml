@@ -17,10 +17,11 @@
 # On protected refs the jobs are obligatory: they auto-run and block, so a
 # regressed backend or misconfigured runner fails the pipeline -- no skip.
 #
-# Each job also `needs:` every verify:* and test:* job (see setup.yml's
-# "Dependency gating" section) -- real hardware is scarce and/or billed, so
-# nothing touches it before the code is known to compile and pass its own
-# test suite. Three entries in that gate list, test:wasm, test:substrate
+# Each job also `needs:` every verify:* and test:* job but test:windows
+# (see setup.yml's "Dependency gating" section, and that job's comment in
+# test.yml for why it is left out) -- real hardware is scarce and/or
+# billed, so nothing touches it before the code is known to compile and
+# pass its own test suite. Three entries in that gate list, test:wasm, test:substrate
 # and verify:substrate-deny, are marked `optional: true` because all three
 # are path-gated (test.yml's "Path gating" section). That costs nothing
 # here: the path gate makes all three unconditional on every PROTECTED ref,

@@ -69,6 +69,9 @@ make check-xqffi-fresh # uv sync --extra dwave + import xquad -- asserts the xqf
 make check-stubs      # mypy stubtest + fault docstrings -- the xqffi .pyi stubs match the built module
 make repl             # Python REPL with xqffi, xqcp, xqsa and xquad importable
 
+# Windows has no make: test-py and test-quip-sign in one PowerShell script (CI test:windows)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-windows-tests.ps1
+
 # Conformance and examples
 make test-rust        # test-unit-rs + test-integ-rs + test-doc + conformance-coverage (CI test:rust)
 make test-python      # test-py + example-smoke (CI test:python)
@@ -374,7 +377,7 @@ happened to share a stage barrier and nothing else:
 | Phase | Question it answers | What it covers |
 | --- | --- | --- |
 | `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, the fresh-xqffi-cdylib check, the xqffi type-stub check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render |
-| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture |
+| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture; the Python suite and the signing-layer tests on native Windows |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
 | `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
 | `release` | Is the artefact publishable, and (on a tag) published? | `release:validate` packaging checks on every pipeline including tags; crates.io + PyPI publishing and GitLab Release notes via git-cliff on a pushed tag |
@@ -382,7 +385,8 @@ happened to share a stage barrier and nothing else:
 **Gating topology.** `verify:*` and `test:*` jobs all carry `needs: []`
 and start together at t=0 -- peers, not a chain; a `verify` failure does
 not hold `test` back. Every `hardware:*` job then `needs:` the full
-verify+test set, so nothing touches real hardware before the code is
+verify+test set but `test:windows` (see "Windows" below), so nothing
+touches real hardware before the code is
 known to compile and pass its own test suite -- a GPU, a metered D-Wave
 QPU token, and a macOS runner are all scarce and/or billed, and none of
 them should be spent on code that does not even build. `docs:*` and
@@ -403,7 +407,7 @@ on that path. The exact graph and per-edge reasoning (including why
 `hardware:*` needs are marked `optional: true`) live in
 `.gitlab/ci/setup.yml`'s "Dependency gating" section.
 
-**Path gating.** Four jobs do not run on every pipeline. `test:wasm` and
+**Path gating.** Five jobs do not run on every pipeline. `test:wasm` and
 `test:substrate` are gated on `rules: changes:`, because each builds one
 crate (`xqvm`) into one fixture and so has a narrow, writable input
 footprint, while every other job in the pipeline is a whole-workspace
@@ -414,7 +418,12 @@ them is most of the merge-request latency available to save.
 which needs the same polkadot-sdk download, and is gated the same way.
 `release:macos-wheels` builds the macOS wheels on the small, shared Mac
 runner pool, and runs only when the wheel build's inputs change.
-All four stay unconditional on protected refs and on tags: the gate
+`test:windows` runs the Python suite on `hopper`, the group's one Windows
+machine. Its path list is most of the tree, since the suite is a
+whole-workspace check; the gate is there so that a merge request touching
+only docs, the spec or the other CI files does not depend on that one
+machine being up, because the project merges only on a green pipeline.
+All five stay unconditional on protected refs and on tags: the gate
 buys latency, not coverage, and a path list is a claim about a build
 graph that can be wrong -- keeping the protected refs unconditional
 means a wrong list costs a late signal on `main` rather than a shipped
@@ -422,12 +431,28 @@ regression. Because any of them can be absent, every `needs:` edge into
 them is `optional: true`; GitLab refuses to create a pipeline whose job
 needs an absent job. The two edges into `release:macos-wheels`, from
 `release:crates` and `release:pypi`, are the exception: all three run on
-every release tag, so that job is never absent where they are present. The path lists, the per-clause reasoning, and the
+every release tag, so that job is never absent where they are present.
+`test:windows` has no edge into it at all. The path lists, the per-clause reasoning, and the
 per-entry justification live in `.gitlab/ci/test.yml`'s "Path gating"
-section, beside `verify:substrate-deny` in `.gitlab/ci/verify.yml`, and
+section and beside `test:windows` at the bottom of that file, beside
+`verify:substrate-deny` in `.gitlab/ci/verify.yml`, and
 beside `release:macos-wheels` in `.gitlab/ci/release.yml`. Local
 `make preflight-rs` runs the first three targets unconditionally;
-`make check-macos-wheels` runs the fourth on an Apple Silicon Mac.
+`make check-macos-wheels` runs the fourth on an Apple Silicon Mac, and
+`scripts/run-windows-tests.ps1` runs the fifth on a Windows machine.
+
+**Windows.** `test:windows` fails hard, so a Windows regression turns the
+pipeline red and blocks the merge request it ran on, but it is in
+neither `.needs-gates` list: no `hardware:*`, `docs:*` or release job
+waits on it, and a tag publishes whether or not `hopper` is up. Windows
+installs from the sdist, so nothing a tag uploads depends on that job;
+the release merge request's checklist asks for it green instead. When
+`hopper` is down for longer than a retry, set the project CI/CD variable
+`XQUAD_WINDOWS_SUITE` to `off`: the job is then created nowhere, and
+nothing tests Windows until the variable is removed. The script reads its
+uv pin from the Makefile and repeats the `test-py` and `test-quip-sign`
+selections, which `scripts/tests/test_run_windows_tests.py` holds to the
+Makefile's.
 
 **CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
 

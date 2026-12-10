@@ -4,8 +4,9 @@
 # (QUI-1331); GitLab Pages now publishes only the redirect shim that points
 # docs.quip.network at that host.
 #
-# All four jobs `needs:` every verify:*, test:*, and hardware:* job (see
-# setup.yml's "Dependency gating" section) -- docs publish only once the
+# All four jobs `needs:` every verify:*, test:*, and hardware:* job but
+# test:windows, which nothing waits on (see setup.yml's "Dependency
+# gating" section) -- docs publish only once the
 # workspace is known to compile, behave, and work on real hardware.
 #
 # `.rust` / `.rust-tools` / `.alpine` / `.python-tools` (templates) and
