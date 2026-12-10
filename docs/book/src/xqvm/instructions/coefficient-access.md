@@ -19,13 +19,13 @@ sample's per-variable assignment at the same index instead. `GETLINE r0` on
 a freshly allocated `BSMX` sample (no coefficients, only assignments)
 returns the assigned value at that index.
 
-`xquad verify` accepts the same programs. It did not until QUI-1168:
-[`xqvm/src/verifier/reg_type.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/verifier/reg_type.rs)
+`xquad vm check` accepts the same programs. It did not until QUI-1168:
+[`xqvm/src/checker/reg_type.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/checker/reg_type.rs)
 grouped the linear trio with the quadratic and constraint opcodes under a
 single check requiring `Model`, so `GETLINE r0` on the program above failed
 with `register r0 at byte 0x0006: expected model, got sample` even though
 the VM ran it. `spec/xqvm/ISA.md` had said all along that the linear
-opcodes accept either mode, so that was a defect in the verifier rather
+opcodes accept either mode, so that was a defect in the checker rather
 than a documented restriction, and it is fixed.
 
 The quadratic trio, `GETQUAD`, `SETQUAD` and `ADDQUAD`, has no sample
@@ -53,7 +53,7 @@ routinely carries large negative biases.
 
 The guarantee is about the two opcodes and not about the register. A host
 that installs a whole sample through calldata bypasses them, and `GETLINE`
-will read back whatever it installed; the Python and FFI bindings validate
+will read back whatever it installed; the `xqffi` bindings validate
 at that boundary instead.
 
 ## Every Index Is Bounds-Checked

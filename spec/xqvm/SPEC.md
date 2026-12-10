@@ -71,6 +71,7 @@ Three properties this rule leans on are specified in their own sections rather t
 - **Value type:** signed 64-bit integer. Valid range `[-2^63, 2^63 - 1]`.
 - **Overflow:** **every operation on i64 values the VM performs on a program's behalf** raises `ArithmeticOverflow` (same class as `DivisionByZero`, `StackOverflow`) when its result would fall outside the i64 range. The rule is stated over operations rather than over a list of opcodes because a list has never been the boundary. It covers the arithmetic, shift, and `INC`/`DEC`/`NEG`/`ABS`/`SQR` opcodes, model coefficients and the reductions over them, and integer values entering the VM through `INPUT`; it covers equally the arithmetic that no opcode names -- loop control (a `RANGE` bound, a loop index advance, the index sequence `SLACK` appends), index construction (`IDXGRID`, `IDXTRIU`), and grid address computation. The rule is normative and has no implementation-defined alternative: an implementation backed by fixed-width 64-bit integers performs checked arithmetic and raises rather than wrapping, and an implementation backed by unbounded integers range-checks every intermediate rather than only the value it finally produces.
   - The test is on the **result**, not on the intermediate hardware operation. `i64::MIN / -1` raises, because the quotient 2^63 is not representable; `i64::MIN % -1` yields `0`, which is, even though a fixed-width machine computes it through the same overflowing division.
+  - `SLACK` computes the powers of two it appends only up to the largest one not exceeding `capacity`, so no positive i64 `capacity` overflows that computation: the largest coefficient it appends is 2^62, at `capacity` = 2^63 - 1.
   - Where a value is built from several operations -- a constraint expansion's coefficient, an energy accumulation -- **each** step is checked, so a computation that leaves the range on the way to an in-range answer raises rather than silently recovering. This is why the accumulation order in [HLF.md](HLF.md#accumulation-order) is normative.
 - Maximum depth: 8192 (2^13)
 
@@ -96,10 +97,12 @@ A `vec<xqmx>` is host-injected. `VECX` creates an empty one and no instruction a
 - **Mode:** `model` (linear & quadratic are hamiltonian coefficients) or `sample` (linear are variable assignments, quadratic is nil)
 - **Domain:** `{0, 1}` binary, `{-1, +1}` spin, `{0, ..., k-1}` integer, where `k` is the number of values and not a half-width (`spec/xqsa/DOMAINS.md` states the same domains)
 - **Sample writes are domain-checked.** `SETLINE` and `ADDLINE` raise `SampleOutOfDomain` when the value they would store is not a member of the register's domain. `ADDLINE` checks the result of the addition rather than the delta, so a write that leaves the domain raises while one that returns to it succeeds. `IndexOutOfBounds` and `ArithmeticOverflow` both take precedence
+- **Constraint opcodes are binary-only.** `ONEHOTR`, `ONEHOTC`, `EXCLUDE`, `IMPLIES`, `EQUALITY`, `ATLEAST`, `ATLEASTW` and `REDUCE` write penalties whose expansions ([HLF.md](HLF.md)) are derived under `x^2 = x`. On a spin model, or an integer model with `k > 2`, that identity fails, the same terms encode a different penalty, and the model solves cleanly to a wrong answer. The check is on the model's declared domain, so each of the eight raises `NonBinaryModel` on every model whose domain is not binary, however the model reached the register, including an integer model with `k = 2`, whose values happen to be `{0, 1}`; build such a model with `BQMX` instead. Coefficient writes (`SETLINE`, `ADDLINE`, `SETQUAD`, `ADDQUAD`) and `ENERGY` work on every domain
 - **Model coefficients are unbounded.** A model's `linear` entry is a bias and not an assignment, so its magnitude has nothing to do with the values the variable may take. The check above applies in sample mode only
-- **The invariant is on the write, not on the register.** A host that installs a sample through calldata bypasses both opcodes, and `GETLINE` then reads whatever it installed. The reference implementations' host bindings validate at that boundary, but the guarantee this specification makes is about `SETLINE` and `ADDLINE`, not about what a sample register can hold
+- **The invariant is on the write, not on the register.** A host that installs a sample through calldata bypasses both opcodes, and `GETLINE` then reads whatever it installed. `xqvm`'s host binding, `xqffi`, validates at that boundary, but the guarantee this specification makes is about `SETLINE` and `ADDLINE`, not about what a sample register can hold
 - **Dimension:** `size` (total linear variables), optional `rows`/`cols` for grid layout
 - **Storage:** Sparse tables for `linear` and `quadratic`
+- **A model entry exists exactly when its coefficient is non-zero.** Any write that leaves a coefficient at `0` removes its entry: `SETLINE` or `SETQUAD` of `0`, an `ADDLINE` or `ADDQUAD` whose sum is `0`, and a constraint expansion delta that cancels a coefficient already there. A zero write to an absent entry creates none. Reads cannot tell the difference, since an absent in-range entry reads as `0`; the entry counts can. A model's **linear-entry count** and **quadratic-entry count** are the numbers of non-zero coefficients in each table, and they are what `ENERGY`'s step charge ([METERING.md](METERING.md#model_eval_steps)) and a model copy's byte and step charges ([One model copy has one price](#allocation-budget)) are sized from. A zero write therefore lowers what later instructions over the model cost, while the write itself is still charged and refunds nothing
 - Constraint opcodes (ONEHOTR, ONEHOTC, EXCLUDE, IMPLIES, EQUALITY, ATLEAST, ATLEASTW, REDUCE) are only valid in model mode
 - ENERGY computes the Hamiltonian energy of a sample against a model
 - **Reductions over the sparse tables visit terms in sorted key order**, never in insertion order; see [HLF.md](HLF.md#accumulation-order)
@@ -130,6 +133,7 @@ The budget is normative rather than an implementation convenience. An embedder t
 - **The budget is tested before the charge lands.** An instruction whose charge would carry the counter past the limit raises `StepLimitExceeded` and does not execute -- so a run can be refused while its consumed count is still below the limit, whenever the refused charge is larger than the remaining budget. `NOP`, `TARGET` and `HALT` charge the base cost like any other instruction; an instruction reached by a jump or a loop back-edge charges each time it is reached; and an instruction that faults has been charged before it faults.
 - **Reaching the end of the instruction stream is not a step.** The fetch that finds no instruction ends the run before anything is charged, so a program that runs off the end having spent exactly `limit` steps succeeds rather than raising. A program with no instructions therefore runs successfully under a budget of `0`; a program with one instruction does not.
 - **The counter is per run.** It is zero at the start of every run and holds the number of steps consumed when the run ends, whether it ended by `HALT`, by end of stream, or by a fault.
+- **The counter is a u64 and never saturates.** A charge that would carry it past `2^64 - 1` raises `StepLimitExceeded` whatever the limit, so an unbounded budget is a limit of `2^64 - 1` and the count a run reports is always the count it spent. See [METERING.md](METERING.md#the-step-counter).
 
 The step counter is distinct from the instruction count an implementation may expose for tracing. Steps are the metered quantity an embedder prices; the instruction count is the dispatch ordinal. They are equal only for a program whose instructions all charge exactly the base cost.
 
@@ -162,18 +166,22 @@ Charging points and counting units:
 | `SLACK` | two entries per slack variable it appends | vec element |
 | `ITER` | the elements copied into the loop frame | see below |
 | `INPUT`, `OUTPUT` | the whole register value copied across the host boundary | see below |
-| `ONEHOTR`, `ONEHOTC` | the expansion over the row's or column's variables | expansion worst case |
-| `EQUALITY`, `ATLEAST`, `ATLEASTW` | the expansion, plus the variables the model grows by | expansion worst case, variable |
+| `ONEHOTR`, `ONEHOTC` | the expansion over the row's or column's variables, sized from a model register (see below) | expansion worst case |
+| `EQUALITY`, `ATLEAST`, `ATLEASTW` | the expansion, plus the variables the model grows by (for `EQUALITY`, sized from a model register; see below) | expansion worst case, variable |
 | `EXCLUDE`, `IMPLIES` | the entries they write | linear entry, quadratic entry |
 | `REDUCE` | its four enforcement entries, plus one new variable | linear entry, quadratic entry, variable |
 
-Coefficient writes are charged only on a model register. A sample's assignments live in the buffer that was charged when the sample was allocated, so writing one costs nothing further. A coefficient write that lands on an entry that already exists is charged too: the alternative is measuring the map before and after every write, and the step budget already bounds how many of these a run can perform.
+Coefficient writes are charged only on a model register. A sample's assignments live in the buffer that was charged when the sample was allocated, so writing one costs no further bytes; it is charged steps, as [METERING.md](METERING.md#the-per-opcode-cost-table) states. A coefficient write that lands on an entry that already exists is charged too: the alternative is measuring the map before and after every write, and the step budget already bounds how many of these a run can perform.
 
-`ITER` charges for the copy it makes into the loop frame, because a frame is popped only by `NEXT` and a back-edge that re-enters an `ITER` without reaching its `NEXT` piles up one copy per execution. The charge is over the vec's element type, not a flat per-element rate: an element of a `vec<int>` is charged at the variable rate, and an element of a `vec<xqmx>` is charged the whole-model copy rate below.
+**A charge sized from the register reads it only as a model.** Most charges above are computed from an instruction's operands -- a count popped from the stack, the length of a vec register -- and, apart from the coefficient writes above, are paid whatever the target register holds. Two are computed from the target register itself: `ONEHOTR` and `ONEHOTC` are charged over the row or column extent of its grid, and `EQUALITY` for the growth past its current `size`. Each reads that quantity only when the register holds a model; for any other value -- a sample, an int, a vec, an unset register -- it is zero. The charge is still paid before the register is discriminated, as [error precedence](#allocation-budget) requires. So `ONEHOTR` and `ONEHOTC` on a sample charge nothing for the extent, bytes or steps, and raise `TypeMismatch` at any allocation budget -- the instruction still pays `BASE_STEPS` before dispatch, like every other ([METERING.md](METERING.md)) -- while `EQUALITY` on a sample is charged the growth of a model of size zero and can raise `MemoryLimitExceeded` first. A sample is never expanded, so pricing its extent would bill for work no program can reach; reading only a model keeps the charge free of a type check it must precede.
+
+**The lookup and indexed-write step charges are keyed on the register's kind.** The step charges [METERING.md](METERING.md#the-per-opcode-cost-table) adds to `GETLINE`, `GETQUAD`, `VECGET`, `VECSET`, `SETLINE` and `ADDLINE` are not sized from the register: which one applies depends only on the kind of value it holds. Each opcode's row names the kinds it charges on, and a register of a kind no row names pays `BASE_STEPS` alone and raises its type fault. The charge reads the kind without validating it, after the operand pops and before the type, index and domain checks, as [error precedence](#allocation-budget) places a formula step charge.
+
+`ITER` charges for the copy it makes into the loop frame, because a frame is popped only by `NEXT` and a back-edge that re-enters an `ITER` without reaching its `NEXT` piles up one copy per execution. (The default checker rejects the jump such a back-edge needs, so only an unchecked program can do this; the VM does not require a checked program.) The charge is over the vec's element type, not a flat per-element rate: an element of a `vec<int>` is charged at the variable rate, and an element of a `vec<xqmx>` is charged the whole-model copy rate below.
 
 `INPUT` and `OUTPUT` charge for the copy they make across the host boundary. `OUTPUT` writes into a slot the host keeps after the run, so the copy outlives the register it came from and a slot bound alone does not bound it: one allocation that spends the budget exactly, copied into every slot, hands the host an unbounded multiple of the budget. `INPUT` copies the other way, from a calldata slot into a register. Both are charged over the value's type, on the same terms as `ITER`, and neither refunds the slot or register it overwrites -- the budget counts cumulatively.
 
-**One model copy has one price.** Copying a model costs its declared `size` at the variable rate, plus one linear entry per live linear coefficient and one quadratic entry per live quadratic coefficient -- exactly what the allocator and the coefficient writes charged to build it. That number is the charge wherever the copy happens, whether the model is an element of a `vec<xqmx>` an `ITER` copies into a loop frame or a whole register copied across the host boundary. Measuring the copy the same way the original was measured is what keeps a copy from being cheaper than the thing it copies, and pricing it the same in every copying opcode is what keeps a program from choosing the cheap route to the same duplication.
+**One model copy has one price.** Copying a model costs its declared `size` at the variable rate, plus its linear-entry count at the linear-entry rate and its quadratic-entry count at the quadratic-entry rate ([`xqmx`](#xqmx)) -- never more than the allocator and the coefficient writes charged to build it, since every entry was charged when it was written, and a write that left a coefficient at `0` left no entry to copy. That number is the charge wherever the copy happens, whether the model is an element of a `vec<xqmx>` an `ITER` copies into a loop frame or a whole register copied across the host boundary. Measuring the copy the same way the original was measured is what keeps a copy from being cheaper than the thing it copies, and pricing it the same in every copying opcode is what keeps a program from choosing the cheap route to the same duplication.
 
 **Byte rates.** The rates are a versioned schedule, and every schedule entry is a fixed number:
 
@@ -184,7 +192,7 @@ Coefficient writes are charged only on a model register. A sample's assignments 
 | Linear entry | 32 | 1 |
 | Quadratic entry | 48 | 1 |
 
-There is no separate model-header rate. A model's fixed overhead is not priced: what a copy is charged is its declared variables and its live entries, and nothing else. A schedule constant with no counting unit in the table above is a rate one implementation can carry and the other silently omit, which is what a model header was.
+There is no separate model-header rate. A model's fixed overhead is not priced: what a copy is charged is its declared variables and its non-zero entries, and nothing else. A schedule constant with no counting unit in the table above is a rate one implementation can carry and the other silently omit, which is what a model header was.
 
 A rate must not be derived from the executing target's pointer width, or from any implementation's in-memory layout. A program's charge, and so whether it faults, has to be the same on every target: a 32-bit host that charges less than a 64-bit one for the same model splits consensus between two nodes running the same bytecode. The numbers above bound real heap use from above on a 64-bit host; they are a schedule rather than a measurement, and an implementation must not substitute a measurement for them.
 
@@ -203,7 +211,38 @@ Charging off the i64 rather than off the converted value is the point of the ord
 
 Step 3 follows the charge rather than preceding it so that the ordering adds no fault-identity change to programs that already run: under any budget below 32 GiB a size past the maximum exhausts the budget at step 2 and raises `MemoryLimitExceeded`, as it did before the maximum was stated. Step 3 is reachable only above that budget, and there it replaces what used to be a target-dependent answer -- `InvalidAllocation` on a 32-bit target, a sparse allocation on a 64-bit one -- with `InvalidAllocation` everywhere.
 
-**Error precedence.** Within one instruction, operand pops happen first (`StackUnderflow`), then the allocation charge, then type and range validation. An instruction can therefore raise `MemoryLimitExceeded` for work it would never have done, because the register it names holds the wrong type or the index it was given is out of range. That ordering is deliberate: the charge is what makes the later work safe to attempt, so it cannot be made conditional on that work succeeding.
+**Error precedence.** Within one instruction, work happens in a fixed order, and the first fault the order reaches is the instruction's fault:
+
+1. The base step charge. Every instruction pays `BASE_STEPS` ([METERING.md](METERING.md)) before it does anything else, so a step budget that cannot pay it raises `StepLimitExceeded` whatever the instruction would have done next.
+2. Operand pops (`StackUnderflow`).
+3. Validation of the operands a charge is computed from, the exception set out below.
+4. The allocation charge (`MemoryLimitExceeded`).
+5. The formula step charge: the units [METERING.md](METERING.md#the-per-opcode-cost-table) adds on top of the base (`StepLimitExceeded`). An empty loop's skip is the one formula charge not paid here in one piece: when `RANGE` or `ITER` skips its body, the scan pays `BASE_STEPS` for each instruction as it consumes it, so a scan that faults (`UnmatchedLoop`, or a decode fault in the skipped body) has paid for every instruction it consumed before the fault ([METERING.md](METERING.md#the-per-opcode-cost-table)).
+6. Every other check, then the work itself and the faults it raises: `ArithmeticOverflow`, `StackOverflow` when a result is pushed onto a full stack, and `LoopStackOverflow` when the frame `RANGE` or `ITER` opens would pass the loop-nesting cap.
+
+An opcode with no charge of one kind skips that step. Where an opcode pays both charges, bytes come before steps, so an instruction that can afford neither raises `MemoryLimitExceeded`. Either charge alone would bound the work; the order between them is fixed so that every implementation raises the same fault.
+
+Every per-opcode statement in the rest of this section assumes the instruction got past steps 1 and 2. A step budget that cannot pay `BASE_STEPS`, or a stack too short for the pops, raises that fault first, whatever the opcode.
+
+An instruction can therefore raise `MemoryLimitExceeded` or `StepLimitExceeded` for work it would never have done, because the register it names holds the wrong type or the index it was given is out of range. That ordering is deliberate: the charge is what makes the later work safe to attempt, so it cannot be made conditional on that work succeeding.
+
+Two opcode families place the step charge against a size check differently. The sample allocators, `BSMX`, `SSMX` and `XSMX`, make the checks of the [allocator validation order](#allocation-budget) -- the sign and domain checks, the byte charge, the maximum-size check and the width conversion -- before their step charge, which prices filling the buffer, and they allocate and fill the buffer only once that charge is paid. A sample size past the maximum therefore raises `InvalidAllocation` under a step budget that could not pay for the fill, and a size within it that the step budget cannot pay is refused before any buffer exists. A constraint that grows a model checks the grown size after both of its charges, with the rest of its validation, so a step budget that cannot pay the expansion raises `StepLimitExceeded` before a grown size past the maximum raises `InvalidAllocation`.
+
+The exception is validation of the operands a charge is computed from, which comes before both charges because the charge has no size until it passes:
+
+- The allocators reject a negative `size`, and `XQMX` and `XSMX` a domain width `k` below 2, before charging, as the allocator validation order states.
+- `INPUT` range-checks its slot (`CallDataIndex`) before charging, because the charge is the size of the calldata entry the slot names.
+- `ITER` reads its register as a vec (`UnsetRegister`, `TypeMismatch`) and checks a non-empty slice against the vec's length (`IndexOutOfBounds`) before charging, because the charge is over the elements the slice copies and over their type. A non-empty slice out of range is `IndexOutOfBounds` whatever the copy would have cost. A range with `start_idx >= end_idx` is empty rather than out of range: the body is skipped and no bounds check applies ([ISA.md](ISA.md)).
+- `LVAL` requires an active loop (`NoActiveLoop`) before charging for the element it copies.
+- `ROWSUM`, `COLSUM`, `ROWFIND` and `COLFIND` validate the register, its grid and the row or column index before charging the scan over that row or column.
+- `ENERGY` validates its model register, then its sample register, before charging the evaluation ([METERING.md](METERING.md#conformance)).
+- `EQUALITY`, `ATLEAST` and `ATLEASTW`, set out in the paragraph below.
+
+`SLACK` reads `indices`, then `coeffs`, as `vec<int>` before charging too, although its charge is computed from `capacity`: the reads precede its `capacity <= 0` test ([ISA.md](ISA.md)), and the charge is paid only past that test. A program with the wrong value in both registers gets the fault for `indices`.
+
+`EQUALITY`, `ATLEAST` and `ATLEASTW` size their charge from their operand vecs, so each reads its `indices` register -- and `EQUALITY` and `ATLEASTW` their `coeffs` register -- as a `vec<int>` before charging, and `EQUALITY` and `ATLEASTW` compare the two lengths (`VecLengthMismatch`) before charging too. Before charging, `ATLEAST` also range-checks `k` against `(0, n]`, where `n` is the length of `indices`, and `ATLEASTW` rejects a non-positive `k` (`IndexOutOfBounds` for both), and `ATLEASTW` computes the weight sum and its excess over `k`, which the slack count comes from (`ArithmeticOverflow`). A length mismatch under a budget that could not pay the expansion is therefore `VecLengthMismatch`, not `MemoryLimitExceeded`. The model register is not validated before the charge: a charge sized from it reads it only as a model, as stated above, and its type check follows the charge, as does every index check against the model's size.
+
+The domain check on the eight constraint opcodes comes immediately after the model register's type check and before every index or operand check against the model: a model that holds the wrong domain has no variables the constraint could address correctly. Every check an opcode makes before the model register's type check -- operand pops, the operand vecs' types, `VecLengthMismatch`, `ATLEAST`'s and `ATLEASTW`'s `k`, `ATLEASTW`'s weight sum (`ArithmeticOverflow`) and the charge -- is made before `NonBinaryModel` too, so a program that raised one of those still raises it.
 
 Range validation itself is ordered. On `SETLINE` and `ADDLINE` the index is checked before the value: a write that addresses no variable has no domain to be measured against, so `IndexOutOfBounds` precedes `SampleOutOfDomain`. On `ADDLINE` the addition is checked before its result, so `ArithmeticOverflow` precedes `SampleOutOfDomain` too -- a sum that leaves the i64 range produces no value for the domain check to read.
 
@@ -240,10 +279,11 @@ A fault aborts the run. Every fault has an **identity** -- a name from the list 
 | `InvalidGridDimensions` | A grid extent is not positive, does not fit the register's variables, or is required by the opcode and absent. |
 | `InvalidIntegerK` | `XQMX` or `XSMX` with `k < 2`. |
 | `SampleOutOfDomain` | `SETLINE` or `ADDLINE` writes a value outside the domain a sample's allocator declared. Sample registers only: model coefficients are unbounded. `ADDLINE` checks the result of the addition, not the delta. |
+| `NonBinaryModel` | `ONEHOTR`, `ONEHOTC`, `EXCLUDE`, `IMPLIES`, `EQUALITY`, `ATLEAST`, `ATLEASTW` or `REDUCE` on any model whose domain is not binary (spin, or integer of any `k`, `k = 2` included). Their expansions assume `x^2 = x`; the check follows the declared domain. Raised after the model register's type check and before its index checks. |
 
-The list is closed for program faults. A host-side failure that is not the program's doing -- a tracer callback that errors, an I/O failure in the embedder -- is outside it and is not compared. Every identity above has a counterpart in both reference implementations.
+The list is closed for program faults. A host-side failure that is not the program's doing -- a tracer callback that errors, an I/O failure in the embedder -- is outside it and is not compared. Every identity above has a counterpart in `xqvm`.
 
-[ISA.md](ISA.md) names faults by these identities. Where a row records that the two current implementations raise different identities for the same program, that is a recorded divergence and not a licence: the identity is normative, and the divergence is a defect in whichever implementation is wrong.
+[ISA.md](ISA.md) names faults by these identities. Where a row records a known divergence from this specification, that is a recorded defect and not a licence: the identity is normative, and the implementation that diverges is wrong.
 
 ---
 
@@ -265,12 +305,12 @@ Programs exist in two representations. `.xqasm` is the human-readable text assem
 
 File format definitions, assembly syntax, and binary encoding rules: **[ENCODING.md](ENCODING.md)**
 
-## Bytecode Verification
+## Bytecode Checking
 
-Bytecode verification phases, error semantics, composable architecture, and per-opcode stack effects: **[VERIFIER.md](VERIFIER.md)**
+Bytecode checker phases, error semantics, composable architecture, and per-opcode stack effects: **[CHECKER.md](CHECKER.md)**
 
 ## Related Specifications
 
 - **[../xqsa/SPEC.md](../xqsa/SPEC.md)** -- solver adapter interface. Defines how external solvers plug into the pipeline between encoder and verifier execution.
 - **[../xqcp/SPEC.md](../xqcp/SPEC.md)** -- constraint-programming DSL. Compiles high-level problem descriptions into the three XQVM programs (encoder, verifier, decoder).
-- **[METERING.md](METERING.md)** -- step metering. Defines the step budget's cost units, the per-opcode charges, and the constants a conforming implementation must share with the Rust and Python VMs.
+- **[METERING.md](METERING.md)** -- step metering. Defines the step budget's cost units, the per-opcode charges, and the constants a conforming implementation must share.

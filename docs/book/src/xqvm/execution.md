@@ -80,8 +80,6 @@ metered cost total, `vm.instructions()` returns the dispatch count.
 the program ends at a `HALT` or by running off the end of the instruction
 stream: the loop probes for the next instruction before it counts anything,
 so the fetch that finds nothing and breaks the loop is never counted.
-`xqvm_py`'s executor has the same loop shape, so the two interpreters report
-the same count for the same program.
 
 One exception is worth knowing: when a loop opener skips an empty body, the
 scan forward to the matching `NEXT` charges `steps` for each instruction it
@@ -144,6 +142,14 @@ Two built-in tracer implementations are provided:
 
 When tracing is disabled (`NoopTracer`), the tracer code is eliminated by dead
 code optimisation, adding zero overhead to execution.
+
+A tracer can also ask to be polled between instructions. Its `POLL_INTERVAL`
+names a number of metered steps, and the VM calls its `poll` method each time
+that many have been charged, before the next instruction is charged. An error
+from `poll` stops the run with `TraceFailed`; the Python bindings stop a run on
+Ctrl-C this way. The poll boundary shares the step budget's comparison, so the
+instructions between two polls cost what they cost without one. The default
+interval, `0`, never polls.
 
 ## Error Handling
 

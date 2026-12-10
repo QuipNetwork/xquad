@@ -1,0 +1,21 @@
+; iter_slice_check_beats_the_charge: ITER resolves its slice against the
+; vec before it charges for the copy, so an out-of-range slice raises
+; IndexOutOfBounds under budgets too small for any copy.
+;
+; spec/xqvm/SPEC.md's error precedence validates the operands a charge is
+; computed from before the charge, because the charge has no size until
+; they pass. ITER's charge is over the elements of the slice it copies,
+; so the register's type and the slice bounds come first. The VECPUSH
+; spends the allocation budget of 16 bytes exactly, and the five
+; instructions before ITER plus its BASE_STEPS spend the step budget of 6
+; exactly. iter_slice_in_range_refused_by_the_charge runs an in-range
+; slice under the same budgets, and the copy's byte charge refuses it.
+
+VECI r0
+PUSH 7
+VECPUSH r0       ; vec = [7]; 16 bytes: the whole budget
+PUSH 0           ; start_idx
+PUSH 5           ; end_idx, past len = 1
+ITER r0
+NEXT
+HALT

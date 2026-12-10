@@ -19,44 +19,26 @@
 XQSA -- Solvers for XQMX quadratic models.
 
 Provides pluggable solvers that take XQMX models and return
-optimized samples. The first solver wraps DWave's CPU simulated annealer.
+optimized samples. SolverCPU, SolverGPU and SolverDWave run in-process;
+xqsa.quip.SolverQuip submits to the Quip network.
 """
 
-from .cuda_gpu import SolverCudaGPU
-from .dwave_cpu import SolverDWaveCPU
-from .dwave_qpu import SolverDWaveQPU
-from .metal_gpu import SolverMetalGPU
-from .quip import (
-    QuipConnectionError,
-    QuipJobFailedError,
-    QuipSubmissionError,
-    QuipTimeoutError,
-    QuipTopologyError,
-    SolverQuip,
-)
-from .quip_codec import EncodingError, PlacementError, QuipError, QuipMetadataError, QuipSigningError
-from .registry import DEFAULT_SOLVER, SOLVERS, build_solver
+from . import quip as quip
+from ._deprecated import flat_quip_dir, flat_quip_getattr
 from .solver import Solver, SolverResult
+from .solvers import DEFAULT_SOLVER, SOLVERS, SolverCPU, SolverDWave, SolverGPU, build_solver
 
 __all__ = [
     "Solver",
     "SolverResult",
-    "SolverCudaGPU",
-    "SolverDWaveCPU",
-    "SolverDWaveQPU",
-    "SolverMetalGPU",
-    "SolverQuip",
-    "QuipError",
-    "QuipConnectionError",
-    "QuipMetadataError",
-    "QuipSubmissionError",
-    "QuipTimeoutError",
-    "QuipTopologyError",
-    "QuipJobFailedError",
-    "QuipSigningError",
-    "PlacementError",
-    "EncodingError",
+    "SolverCPU",
+    "SolverGPU",
+    "SolverDWave",
     "SOLVERS",
     "DEFAULT_SOLVER",
     "build_solver",
 ]
+
+# The Quip names live in xqsa.quip; the flat ones warn until v0.8.0 (QUI-1608).
+__getattr__ = flat_quip_getattr(__name__, "xqsa.quip")
+__dir__ = flat_quip_dir(__name__)

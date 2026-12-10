@@ -2,7 +2,15 @@
 
 These instructions inject QUBO penalty terms for common combinatorial
 constraints, expanding into linear and quadratic coefficient deltas
-automatically. The model register must hold a `Model` in model mode.
+automatically. The model register must hold a `Model` in model mode,
+and the model must be binary: every expansion below is derived under
+\\(x^2 = x\\), which spin variables and integer variables with \\(k > 2\\)
+do not satisfy. All eight opcodes raise `NonBinaryModel` on any model whose
+domain is not binary, an integer model with \\(k = 2\\) included. The check
+follows the register's type check and precedes every index or operand check
+against the model. Checks an opcode makes before the register's type check
+still come first: for example stack pops, charges, operand vectors, and
+`ATLEAST`'s and `ATLEASTW`'s `k`.
 Grid-based opcodes (`ONEHOTR`, `ONEHOTC`) read the grid dimensions set by
 `RESIZE` and require them, in both halves of the grid precondition
 [`spec/xqvm/ISA.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ISA.md#xqmx-grid)
@@ -13,10 +21,10 @@ rather than producing a model missing a constraint. A `row` outside
 `[0, rows)`, or a `col` outside `[0, cols)`, raises `IndexOutOfBounds`
 rather than applying the constraint to variables the grid does not
 address -- the same fault the four
-[grid opcodes](grid.md) raise for an out-of-range row or column. Both
-implementations agree on both halves. `xquad verify` cannot catch either,
+[grid opcodes](grid.md) raise for an out-of-range row or column.
+`xquad vm check` cannot catch either,
 because the grid dimensions and the index alike are popped stack values
-rather than something the verifier's dataflow passes track. Vec-based
+rather than something the checker's dataflow passes track. Vec-based
 opcodes (`EQUALITY`, `ATLEAST`, `ATLEASTW`, `REDUCE`) operate on
 arbitrary variable sets. All coefficients are `i64`. For each opcode's
 byte value and operand layout, see the

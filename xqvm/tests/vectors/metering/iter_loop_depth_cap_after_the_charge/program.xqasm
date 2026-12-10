@@ -1,0 +1,16 @@
+; iter_loop_depth_cap_after_the_charge: the control for
+; iter_charge_beats_the_loop_depth_cap. The same program, with 8 more
+; bytes of budget, pays the 8193rd ITER's copy, and the frame it opens
+; passes the loop-nesting cap of 8192: LoopStackOverflow.
+;
+; This shows the cap really is reached at that ITER, so the
+; MemoryLimitExceeded the other vector expects is the order deciding.
+
+VECI r0
+PUSH 7
+VECPUSH r0       ; vec = [7]; 16 bytes
+TARGET .0
+PUSH 0           ; start_idx
+PUSH 1           ; end_idx
+ITER r0          ; one frame and 8 bytes per pass
+JUMP .0

@@ -1,6 +1,6 @@
 # xquad -- Primary user-facing package for the XQuad toolchain
 
-`xquad` is the Python distribution most users should install. It provides the interactive `Program` / `Session` / `RunResult` API, a unified `VM` wrapper that dispatches to either the Rust or Python interpreter, and re-exports the lower-level peer packages (`xqffi`, `xqcp`, `xqsa`) under a single namespace.
+`xquad` is the Python distribution to install, and the only one XQuad publishes. It provides the interactive `Program` / `Session` / `RunResult` API, a `VM` wrapper over the Rust interpreter, and re-exports the lower-level packages (`xqffi`, `xqcp`, `xqsa`) under a single namespace.
 
 ## Install
 
@@ -8,9 +8,11 @@
 pip install xquad
 ```
 
-Pulls `xqffi`, `xqcp`, `xqsa`, and `xqvm_py` as runtime dependencies.
-Peer installs stay valid (`pip install xqffi xqcp xqsa`) if you only
-need a subset.
+The one wheel carries `xqffi`, `xqcp` and `xqsa` as well, importable
+under their own names, and the `xquad` command. Up to 0.5 they were
+separate distributions; from 0.6 they are not published on their own.
+Solver backends are extras: `pip install xquad[dwave]`, and likewise
+`cuda`, `metal` and `quip` (see [`xqsa`](https://gitlab.com/quip.network/xquad/-/tree/main/xqsa)).
 
 ## Interactive usage
 
@@ -47,18 +49,18 @@ Compile a problem via the DSL, execute, sample:
 
 ```python
 from xquad import cp, sa
-from xquad.vm import VM, VMBackend
+from xquad.vm import VM
 
 problem = cp.Problem("MyProblem")
 # ... define inputs, model, objective, decoder ...
 programs = problem.compile()
 
-vm = VM(backend=VMBackend.RUST)   # or VMBackend.PYTHON for the reference interpreter
+vm = VM()
 vm.set_output_slots(1)
 vm.run(programs.encoder)
 model = vm.outputs()[0]
 
-sample = sa.SolverDWaveCPU().solve(model).sample
+sample = sa.SolverCPU().solve(model).sample
 ```
 
 Re-exports of peer packages are identity, not copies:
@@ -75,19 +77,18 @@ So `isinstance` works whether the caller imported directly from the peer or via 
 | `xquad.*` | Origin | Contents |
 |-----------|--------|----------|
 | `xquad.program` | first-party | Interactive API -- `Program`, `Session`, `RunResult` |
-| `xquad.vm` | first-party | Unified `VM` wrapper with backend dispatch (`VMBackend.RUST` / `VMBackend.PYTHON`) |
-| `xquad.types` | first-party | Canonical Python type aliases used across the API |
-| `xquad.asm` | re-exports `xqffi.asm` | `parse_xqasm`, `assemble_source`, `disassemble` |
-| `xquad.verifier` | re-exports `xqffi.verifier` | `verify`, `verify_source` |
-| `xquad.cp` | re-exports `xqcp` | DSL -- `Problem`, `Types`, expression builders |
-| `xquad.sa` | re-exports `xqsa` | Solvers -- `SolverDWaveCPU`, `Solver` |
+| `xquad.vm` | first-party | `VM` wrapper over the Rust interpreter: assembles source, keeps calldata and limits across runs |
+| `xquad.types` | re-exports `xqffi.vm` | `Domain`, `XqmxModel`, `XqmxSample`, `triu`, `XqvmError` and its faults, VM limits |
+| `xquad.asm` | is `xqffi.asm` | `parse_xqasm`, `assemble_source`, `disassemble` |
+| `xquad.checker` | is `xqffi.checker` | `check`, `check_source` |
+| `xquad.cp` | is `xqcp` | DSL -- `Problem`, `Types`, expression builders |
+| `xquad.sa` | is `xqsa` | Solvers -- `SolverCPU`, `Solver` |
 
-Lower-level escape hatches remain available directly via the peer packages (`xqffi.vm.Vm` for the raw FFI one-shot surface; `xqvm_py.Executor` for the pure-Python reference VM).
+The raw FFI surface stays available as `xqffi.vm.Vm`.
 
 ## Also see
 
 - [`xqffi`](https://gitlab.com/quip.network/xquad/-/tree/main/xqffi) -- PyO3 FFI bindings (low-level / conformance).
-- [`xqvm_py`](https://gitlab.com/quip.network/xquad/-/tree/main/xqvm_py) -- pure-Python reference VM (conformance oracle).
 - [`xqcp`](https://gitlab.com/quip.network/xquad/-/tree/main/xqcp) -- constraint-programming DSL.
 - [`xqsa`](https://gitlab.com/quip.network/xquad/-/tree/main/xqsa) -- solver adapters.
 - [Running Programs](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/running/README.md) -- end-to-end tour including the Program/Session, `xqffi.vm`, and `xquad.vm` surfaces.

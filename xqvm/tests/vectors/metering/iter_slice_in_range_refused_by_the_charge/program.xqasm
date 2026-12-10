@@ -1,0 +1,17 @@
+; iter_slice_in_range_refused_by_the_charge: the control for
+; iter_slice_check_beats_the_charge. The same budgets, with an in-range
+; slice, refuse the copy.
+;
+; The slice [0, 1) copies one vec<int> element: 8 bytes at the variable
+; rate and one ELEMENT_COPY_STEPS. Neither budget has anything left, and
+; the allocation charge comes before the formula step charge, so the
+; fault is MemoryLimitExceeded.
+
+VECI r0
+PUSH 7
+VECPUSH r0       ; vec = [7]; 16 bytes: the whole budget
+PUSH 0           ; start_idx
+PUSH 1           ; end_idx
+ITER r0
+NEXT
+HALT

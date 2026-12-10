@@ -63,9 +63,9 @@ Declare a runtime input. `type` is `Types.Int` (scalar) or `Types.Vec` (vector).
 
 ### `problem.define_model(size, domain, rows=None, cols=None, *, k=None, lo=None, hi=None, penalty=None)`
 
-Allocate the XQMX model. `size` is the total number of variables. `domain` is a `Domain` member, or the `XQMXDomain` it wraps, which is normalised on entry. For 2D grid models, provide both `rows` and `cols` -- providing exactly one raises `ValueError`. After this call, `problem.model` and `problem.sample` become available.
+Allocate the XQMX model. `size` is the total number of variables. `domain` is an `xqcp.Domain` member; anything else, including the `xqffi.vm.Domain` that `xquad.types` re-exports under the same name, raises `TypeError`. For 2D grid models, provide both `rows` and `cols` -- providing exactly one raises `ValueError`. After this call, `problem.model` and `problem.sample` become available.
 
-`Domain` is xqcp's own enum. `BINARY`, `SPIN` and `INTEGER` wrap their `XQMXDomain` counterpart; `CATEGORICAL` has none, because the VM cannot allocate one. The forms:
+`Domain` is xqcp's own enum, and each member's value is the domain's name. `BINARY`, `SPIN` and `INTEGER` match the `Domain.name` of the model the encoder allocates; `CATEGORICAL` has no VM counterpart, because the VM cannot allocate one. The forms:
 
 | Form | Allocates | Read back with |
 |------|-----------|----------------|
@@ -85,7 +85,7 @@ The constant that substitution also produces is dropped, because XQMX has no off
 
 A runtime `lo` and a decoder loop bound compete for the decoder's single calldata scalar, and `compile()` raises naming both. Literal bounds avoid it.
 
-**The categorical form is a recording-time macro.** It calls `define_model(size * k, Domain.BINARY, rows=size, cols=k)` and applies `ONEHOTR` to each row, through the record paths a hand-written version would use. `model.domain` reads `XQMXDomain.BINARY` afterwards and no categorical marker is kept, so coefficient access is `(variable, case)` as on any 2D model.
+**The categorical form is a recording-time macro.** It calls `define_model(size * k, Domain.BINARY, rows=size, cols=k)` and applies `ONEHOTR` to each row, through the record paths a hand-written version would use. `model.domain` reads `Domain.BINARY` afterwards and no categorical marker is kept, so coefficient access is `(variable, case)` as on any 2D model.
 
 **Constraints are binary-only.** Every constraint kind is refused on a spin or integer model; only coefficient writes are supported. Each expansion in [../xqvm/HLF.md](../xqvm/HLF.md) is derived under `x^2 = x`, which holds for 0/1 variables alone, so off a binary model the encoder would build a penalty that does not encode the constraint written. Whether a correct per-domain expansion exists is an open VM-side question.
 
@@ -123,13 +123,15 @@ Allocate an empty untyped `Vec` register. Returns a `VecRef`.
 
 Multi-arm conditional with first-match semantics. Variadic `(condition, callable)` pairs followed by a mandatory default (callable or `None`). Minimum 3 arguments.
 
-### `problem.output(name, type=Types.Vec)`
+### `problem.output(name, type=Types.Vec, length=None)`
 
-Declare a decoder output. `type` must be `Types.Vec` -- every pipeline output is a vector. Returns an `OutputRef` whose only fill operation is `.append(val)`. Outputs are write-only: indexed read (`out[i]`) and indexed write (`out[i] = value`) are both rejected.
+Declare a decoder output, at the top level: not inside a `range()`, an `iter()` or a `branch()` arm. `type` must be `Types.Vec` -- every pipeline output is a vector. Returns an `OutputRef`.
+
+Without `length=`, the output is append-only: it is filled with `.append(val)`, and indexed read and write are rejected. With `length=`, the decoder starts the output as `length` zeros, and it is written with `out[i] = value` and read with `out[i]`; `.append()` is rejected. `length` is any expression the decoder can evaluate before its first loop: a literal, the scalar input, arithmetic over those, or a sample read. It may not read another output: every `length` is evaluated before any output is filled. A literal `length` must be at least 1. A literal index against a literal `length` is bounds-checked at record time; any other index is bounds-checked by the VM at decode time (`IndexOutOfBounds`).
 
 ### `problem.compile()`
 
-Generate the three `.xqasm` programs. Returns a `CompiledPrograms(encoder, verifier, decoder)` dataclass. If the Rust bytecode verifier is available (via `xqffi`), each program is verified before return.
+Generate the three `.xqasm` programs. Returns a `CompiledPrograms(encoder, verifier, decoder)` dataclass. If the Rust bytecode checker is available (via `xqffi`), each program is checked before return.
 
 ## Compilation Contract
 
@@ -157,14 +159,20 @@ For every well-formed XQCP program:
 | `ValueError` | `rowfind()` on a flat (non-2D) model | `SampleRef.rowfind()` |
 | `ValueError` | `rowsum()` on a flat (non-2D) model | `SampleRef.rowsum()` |
 | `ValueError` | `colsum()` on a flat (non-2D) model | `SampleRef.colsum()` |
+| `TypeError` | `define_model()` with a `domain` that is not an `xqcp.Domain` member | `Problem.define_model()` |
 | `TypeError` | Non-`Expr`, non-`int` value in expression position | `coerce()` |
 | `TypeError` | `bool` value in expression position | `coerce()` |
 | `TypeError` | `.get()` on non-Vec `InputRef` | `InputRef.get()` |
 | `TypeError` | `.veclen()` on non-Vec `InputRef` | `InputRef.veclen()` |
 | `TypeError` | `a != b` on an XQCP expression | `_ExprOps.__ne__()` |
 | `TypeError` | XQCP expression in a boolean context (`and`, `or`, `not`, `if`) | `_ExprOps.__bool__()` |
-| `TypeError` | Indexed read `out[i]` on an `OutputRef` | `OutputRef.__getitem__()` |
-| `TypeError` | Indexed write `out[i] = value` on an `OutputRef` | `OutputRef.__setitem__()` |
+| `TypeError` | Indexed read `out[i]` on an output declared without `length=` | `OutputRef.__getitem__()` |
+| `TypeError` | Indexed write `out[i] = value` on an output declared without `length=` | `OutputRef.__setitem__()` |
+| `TypeError` | Iterating an `OutputRef` (`list(out)`, `x in out`, `for v in out`) | `OutputRef.__iter__()` |
+| `TypeError` | `.append()` on an output declared with `length=` | `OutputRef.append()` |
+| `ValueError` | A literal `length=` below 1 | `Problem.output()` |
+| `ValueError` | A `length=` that reads another output | `Problem.output()` |
+| `ValueError` | A literal index outside `[0, length)` of a literal `length=`, on read or write | `OutputRef.__getitem__()`, `OutputRef.__setitem__()` |
 | `TypeError` | `problem.output()` with a `type` other than `Types.Vec` | `Problem.output()` |
 | `ValueError` | `k=`, `lo=`, `hi=` or `penalty=` with `Domain.BINARY` or `Domain.SPIN` | `Problem.define_model()` |
 | `ValueError` | `penalty=` with `Domain.INTEGER` | `Problem.define_model()` |
@@ -177,13 +185,12 @@ For every well-formed XQCP program:
 | `ValueError` | `quadratic[i, j] = w` on a ranged integer model | `QuadraticProxy.__setitem__()` |
 | `ValueError` | `linear[i] = w` on a ranged integer model | `LinearProxy.__setitem__()` |
 | `RuntimeError` | Any constraint applied to a spin or integer model | `compile()` |
-| `RuntimeError` | `branch()` inside a decoder output block | `compile()` |
-| `RuntimeError` | `iter()` inside a decoder output block | `compile()` |
+| `RuntimeError` | `iter()` after the first `output()` | `compile()` |
 | `RuntimeError` | Any other action recorded after the first `output()` | `compile()` |
-| `RuntimeError` | `problem.output()` declared inside a `range()` block | `compile()` |
-| `RuntimeError` | `.append()` to an output declared before the current one | `compile()` |
+| `RuntimeError` | `problem.output()` called inside a `range()` or `iter()` block | `Problem.output()` |
+| `RuntimeError` | `problem.output()` called inside a `branch()` arm | `Problem.output()` |
 | `RuntimeError` | A second, distinct scalar referenced in a decoder block, such as a runtime `lo=` meeting an output loop bound | `compile()` |
-| `RuntimeError` | A vector or model coefficient read in a decoder block | `compile()` |
+| `RuntimeError` | A vector other than an output, or a model coefficient, read in a decoder block | `compile()` |
 | `RuntimeError` | A loop variable read outside its own loop, in a decoder block | `compile()` |
 
 ## Cross-References

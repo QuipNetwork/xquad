@@ -24,7 +24,7 @@ the pair is penalised whenever both endpoints are selected.
 
 Usage:
     uv run python examples/max_independent_set/runner.py --seed 42
-    uv run python examples/max_independent_set/runner.py --n 6 --interpreter rust
+    uv run python examples/max_independent_set/runner.py --n 6
 """
 
 from __future__ import annotations
@@ -36,13 +36,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from xquad.cp import Domain, Problem, Types
-from xquad.sa import DEFAULT_SOLVER, SOLVERS, build_solver
-from xquad.types import XQMX, Vec
-from xquad.vm import VM, VMBackend
+from xquad import cp, sa
+from xquad.types import XqmxModel
+from xquad.vm import VM
 
 
-def build_problem(n: int, edges: list[tuple[int, int]]) -> Problem:
+def build_problem(n: int, edges: list[tuple[int, int]]) -> cp.Problem:
     """Construct a Max Independent Set QUBO via SLACK + EQUALITY per edge.
 
     Decision variables x_i in {0,1}: x_i=1 means node i is in the set.
@@ -54,13 +53,13 @@ def build_problem(n: int, edges: list[tuple[int, int]]) -> Problem:
     x_i + x_j + s = 1 becomes the equality.  EQUALITY adds penalty
     P*(x_i + x_j + s - 1)^2.
     """
-    problem = Problem("MaxIndependentSet")
+    problem = cp.Problem("MaxIndependentSet")
 
-    num_nodes = problem.input("num_nodes", type=Types.Int)
-    num_edges = problem.input("num_edges", type=Types.Int)
-    edges_in = problem.input("edges", type=Types.Vec)
+    num_nodes = problem.input("num_nodes", type=cp.Types.Int)
+    num_edges = problem.input("num_edges", type=cp.Types.Int)
+    edges_in = problem.input("edges", type=cp.Types.Vec)
 
-    problem.define_model(size=num_nodes, domain=Domain.BINARY)
+    problem.define_model(size=num_nodes, domain=cp.Domain.BINARY)
 
     # Objective: minimise -sum(x_i)
     with problem.range(0, num_nodes) as i:
@@ -86,7 +85,7 @@ def build_problem(n: int, edges: list[tuple[int, int]]) -> Problem:
         problem.model.apply_equality(edge_indices, edge_coeffs, 1, 200)
 
     # Output: independent set membership
-    in_set = problem.output("in_set", type=Types.Vec)
+    in_set = problem.output("in_set", type=cp.Types.Vec)
     with problem.range(0, num_nodes) as i:
         in_set.append(problem.sample.getline(i))
 
@@ -110,43 +109,39 @@ def run(
     n: int,
     edges: list[tuple[int, int]],
     seed: int,
-    backend: VMBackend,
     solver_name: str,
 ) -> tuple[int, int, list[int]]:
-    """Full pipeline on the selected VM backend."""
+    """Full pipeline on the XQVM."""
     flat = flatten_edges(edges)
     m = len(edges)
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([n, m, flat])
     vm.set_output_slots(1)
     vm.run(programs.encoder)
     model = vm.outputs()[0]
-    assert isinstance(model, XQMX)
+    assert isinstance(model, XqmxModel)
 
     try:
-        solver = build_solver(solver_name, seed=seed)
+        solver = sa.build_solver(solver_name, seed=seed)
         sample = solver.solve(model).sample
     except (ImportError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([n, m, flat, model, sample])
     vm.set_output_slots(2)
     vm.run(programs.verifier)
     outs = vm.outputs()
     energy, valid = outs[0], outs[1]
 
-    vm = VM(backend=backend)
+    vm = VM()
     vm.set_calldata([sample, n])
     vm.set_output_slots(1)
     vm.run(programs.decoder)
     set_out = vm.outputs()[0]
-    if isinstance(set_out, Vec):
-        selection = [set_out.get(i) for i in range(n)]
-    else:
-        selection = list(set_out)
+    selection = list(set_out)
 
     return energy, valid, selection
 
@@ -156,15 +151,9 @@ def main() -> int:
     parser.add_argument("--n", type=int, default=5, help="Number of nodes (default: 5)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     parser.add_argument(
-        "--interpreter",
-        choices=("python", "rust"),
-        default="python",
-        help="XQVM interpreter to run the compiled programs on",
-    )
-    parser.add_argument(
         "--solver",
-        choices=sorted(SOLVERS),
-        default=DEFAULT_SOLVER,
+        choices=sorted(sa.SOLVERS),
+        default=sa.DEFAULT_SOLVER,
         help="XQSA solver backend to sample the model with",
     )
     parser.add_argument(
@@ -183,8 +172,7 @@ def main() -> int:
     problem = build_problem(args.n, edges)
     programs = problem.compile()
 
-    backend = VMBackend.PYTHON if args.interpreter == "python" else VMBackend.RUST
-    energy, valid, selection = run(programs, args.n, edges, args.seed, backend, args.solver)
+    energy, valid, selection = run(programs, args.n, edges, args.seed, args.solver)
 
     result = {
         "_seed": args.seed,

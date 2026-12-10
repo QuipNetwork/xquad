@@ -25,7 +25,10 @@ from typing import Any
 import pytest
 
 from xqcp import CompiledPrograms, Domain, InputRef, OutputRef, Problem, Types, xq_triu
-from xqvm_py import XQMXDomain
+from xqffi.asm import assemble_source
+from xqffi.vm import Domain as VmDomain
+from xqffi.vm import SizeMismatch, XqmxModel, XqmxSample
+from xquad.vm import VM
 
 # ---------------------------------------------------------------------------
 # Helper: build the TSP problem
@@ -208,28 +211,19 @@ class TestTSPCompilation:
         assert isinstance(programs.decoder, str)
 
     def test_encoder_assembles(self) -> None:
-        from xqvm_py import program_from_xqasm
-
         problem = build_tsp_problem()
         programs = problem.compile()
-        prog = program_from_xqasm(programs.encoder)
-        assert prog is not None
+        assert assemble_source(programs.encoder)
 
     def test_verifier_assembles(self) -> None:
-        from xqvm_py import program_from_xqasm
-
         problem = build_tsp_problem()
         programs = problem.compile()
-        prog = program_from_xqasm(programs.verifier)
-        assert prog is not None
+        assert assemble_source(programs.verifier)
 
     def test_decoder_assembles(self) -> None:
-        from xqvm_py import program_from_xqasm
-
         problem = build_tsp_problem()
         programs = problem.compile()
-        prog = program_from_xqasm(programs.decoder)
-        assert prog is not None
+        assert assemble_source(programs.decoder)
 
     def test_encoder_has_sections(self) -> None:
         problem = build_tsp_problem()
@@ -268,96 +262,57 @@ class TestTSPPipeline:
     """End-to-end pipeline test: compile, assemble, execute."""
 
     def test_full_pipeline_n3(self) -> None:
-        from xqvm_py import (
-            XQMX,
-            Executor,
-            Vec,
-            XQMXMode,
-            program_from_xqasm,
-        )
-        from xqvm_py import (
-            XQMXDomain as D,
-        )
-
         problem = build_tsp_problem()
         programs = problem.compile()
 
         n = 3
         # Distance matrix (upper triangle): d(0,1)=10, d(0,2)=20, d(1,2)=30
         distances = [10, 20, 30]
-        dist_vec = Vec.from_list(distances)
 
         # --- Run encoder ---
-        enc_prog = program_from_xqasm(programs.encoder)
-        enc_ex = Executor()
-        enc_ex.execute(enc_prog, {0: n, 1: dist_vec}, output_slots=16)
-        model = enc_ex.state.output[0]
+        model = _run_program(programs.encoder, {0: n, 1: distances}).output[0]
 
-        assert isinstance(model, XQMX)
+        assert isinstance(model, XqmxModel)
         assert model.size == 9
         assert model.rows == 3
         assert model.cols == 3
 
         # --- Build a known-good sample: identity permutation ---
         # city 0 at position 0, city 1 at position 1, city 2 at position 2
-        sample = XQMX(
-            mode=XQMXMode.SAMPLE,
-            domain=D.BINARY,
-            size=9,
-            rows=3,
-            cols=3,
-        )
+        sample = XqmxSample.default(VmDomain.BINARY, 9, rows=3, cols=3)
         for i in range(n):
-            sample.linear[i * n + i] = 1
+            sample.set_linear(i * n + i, 1)
 
         # --- Run verifier ---
-        ver_prog = program_from_xqasm(programs.verifier)
-        ver_ex = Executor()
-        ver_ex.execute(ver_prog, {0: n, 1: dist_vec, 2: model, 3: sample}, output_slots=16)
-        energy = ver_ex.state.output[0]
-        valid = ver_ex.state.output[1]
+        ver = _run_program(programs.verifier, {0: n, 1: distances, 2: model, 3: sample})
+        energy = ver.output[0]
+        valid = ver.output[1]
 
         assert valid == 1, f"Expected valid=1, got {valid}"
         assert isinstance(energy, int)
 
         # --- Run decoder ---
-        dec_prog = program_from_xqasm(programs.decoder)
-        dec_ex = Executor()
-        dec_ex.execute(dec_prog, {0: sample, 1: n}, output_slots=16)
-        tour = dec_ex.state.output[0]
+        tour = _run_program(programs.decoder, {0: sample, 1: n}).output[0]
 
-        assert isinstance(tour, Vec)
-        tour_list = [tour.get(i) for i in range(n)]
-        assert tour_list == [0, 1, 2], f"Expected [0, 1, 2], got {tour_list}"
+        assert tour == [0, 1, 2], f"Expected [0, 1, 2], got {tour}"
 
     def test_matches_handwritten_tsp(self) -> None:
         """Verify CP-generated programs produce identical results to hand-written."""
         import pathlib
 
-        from xqvm_py import (
-            XQMX,
-            Executor,
-            Vec,
-            XQMXMode,
-            program_from_xqasm,
-        )
-        from xqvm_py import (
-            XQMXDomain as D,
-        )
-
         tsp_dir = pathlib.Path(__file__).parent / "fixtures" / "tsp"
 
         # Load hand-written programs
-        hw_enc = program_from_xqasm((tsp_dir / "encoder.xqasm").read_text())
-        hw_ver = program_from_xqasm((tsp_dir / "verifier.xqasm").read_text())
-        hw_dec = program_from_xqasm((tsp_dir / "decoder.xqasm").read_text())
+        hw_enc = (tsp_dir / "encoder.xqasm").read_text()
+        hw_ver = (tsp_dir / "verifier.xqasm").read_text()
+        hw_dec = (tsp_dir / "decoder.xqasm").read_text()
 
         # Load CP-generated programs
         problem = build_tsp_problem()
         programs = problem.compile()
-        cp_enc = program_from_xqasm(programs.encoder)
-        cp_ver = program_from_xqasm(programs.verifier)
-        cp_dec = program_from_xqasm(programs.decoder)
+        cp_enc = programs.encoder
+        cp_ver = programs.verifier
+        cp_dec = programs.decoder
 
         n = 4
         # Generate distance matrix for 4 cities
@@ -365,23 +320,14 @@ class TestTSPPipeline:
         for j in range(n):
             for i in range(j):
                 distances.append((i + 1) * (j + 1) * 3)
-        dist_vec = Vec.from_list(distances)
+        dist_vec = distances
 
         # Identity sample
-        sample = XQMX(
-            mode=XQMXMode.SAMPLE,
-            domain=D.BINARY,
-            size=n * n,
-            rows=n,
-            cols=n,
-        )
+        sample = XqmxSample.default(VmDomain.BINARY, n * n, rows=n, cols=n)
         for i in range(n):
-            sample.linear[i * n + i] = 1
+            sample.set_linear(i * n + i, 1)
 
-        def run(prog, inputs):
-            ex = Executor()
-            ex.execute(prog, inputs, output_slots=16)
-            return ex.state
+        run = _run_program
 
         # --- Run both encoders ---
         hw_s = run(hw_enc, {0: n, 1: dist_vec})
@@ -393,8 +339,8 @@ class TestTSPPipeline:
         assert hw_model.size == cp_model.size
         assert hw_model.rows == cp_model.rows
         assert hw_model.cols == cp_model.cols
-        assert hw_model.linear == cp_model.linear
-        assert hw_model.quadratic == cp_model.quadratic
+        assert hw_model.linear_items() == cp_model.linear_items()
+        assert hw_model.quadratic_items() == cp_model.quadratic_items()
 
         # --- Run both verifiers ---
         # The hand-written verifier keeps the old three-slot contract; the
@@ -407,9 +353,7 @@ class TestTSPPipeline:
         # --- Run both decoders ---
         hw_s = run(hw_dec, {0: sample, 1: n})
         cp_s = run(cp_dec, {0: sample, 1: n})
-        hw_tour = hw_s.output[0]
-        cp_tour = cp_s.output[0]
-        assert [hw_tour.get(i) for i in range(n)] == [cp_tour.get(i) for i in range(n)]
+        assert hw_s.output[0] == cp_s.output[0]
 
 
 # ---------------------------------------------------------------------------
@@ -463,30 +407,21 @@ class TestMaxCutCompilation:
 
     def test_encoder_assembles(self) -> None:
         """Generated encoder assembles without error."""
-        from xqvm_py import program_from_xqasm
-
         problem = build_maxcut_problem()
         programs = problem.compile()
-        prog = program_from_xqasm(programs.encoder)
-        assert prog.instructions
+        assert assemble_source(programs.encoder)
 
     def test_verifier_assembles(self) -> None:
         """Generated verifier assembles without error."""
-        from xqvm_py import program_from_xqasm
-
         problem = build_maxcut_problem()
         programs = problem.compile()
-        prog = program_from_xqasm(programs.verifier)
-        assert prog.instructions
+        assert assemble_source(programs.verifier)
 
     def test_decoder_assembles(self) -> None:
         """Generated decoder assembles without error."""
-        from xqvm_py import program_from_xqasm
-
         problem = build_maxcut_problem()
         programs = problem.compile()
-        prog = program_from_xqasm(programs.decoder)
-        assert prog.instructions
+        assert assemble_source(programs.decoder)
 
     def test_encoder_has_veclen(self) -> None:
         """Encoder uses VECLEN for edge count computation."""
@@ -520,37 +455,28 @@ class TestMaxCutPipeline:
 
     def test_full_pipeline_n4(self) -> None:
         """Full Max-Cut pipeline for N=4 with bisection sample."""
-        from xqvm_py import XQMX, Executor, Vec, XQMXMode, program_from_xqasm
-        from xqvm_py import XQMXDomain as D
-
         problem = build_maxcut_problem()
         programs = problem.compile()
-        enc = program_from_xqasm(programs.encoder)
-        ver = program_from_xqasm(programs.verifier)
-        dec = program_from_xqasm(programs.decoder)
+        enc = programs.encoder
+        ver = programs.verifier
+        dec = programs.decoder
 
         n = 4
         # Triangle: edges (0,1,10), (0,2,20), (0,3,30), (1,2,15), (1,3,25), (2,3,35)
         edge_data = [0, 1, 10, 0, 2, 20, 0, 3, 30, 1, 2, 15, 1, 3, 25, 2, 3, 35]
-        edge_vec = Vec.from_list(edge_data)
-
-        def run(prog, inputs):
-            ex = Executor()
-            ex.execute(prog, inputs, output_slots=16)
-            return ex.state
+        edge_vec = edge_data
+        run = _run_program
 
         # Encoder
         enc_s = run(enc, {0: n, 1: edge_vec})
         model = enc_s.output[0]
-        assert isinstance(model, XQMX)
+        assert isinstance(model, XqmxModel)
         assert model.size == n
-        assert len(model.linear) > 0
-        assert len(model.quadratic) > 0
+        assert len(model.linear_items()) > 0
+        assert len(model.quadratic_items()) > 0
 
         # Bisection sample: nodes 0,1 in set 0; nodes 2,3 in set 1
-        sample = XQMX(mode=XQMXMode.SAMPLE, domain=D.BINARY, size=n)
-        sample.linear[2] = 1
-        sample.linear[3] = 1
+        sample = XqmxSample.binary([0, 0, 1, 1])
 
         # Verifier
         ver_s = run(ver, {0: n, 1: edge_vec, 2: model, 3: sample})
@@ -560,45 +486,33 @@ class TestMaxCutPipeline:
 
         # Decoder
         dec_s = run(dec, {0: sample, 1: n})
-        part = dec_s.output[0]
-        assert isinstance(part, Vec)
-        partition = [part.get(i) for i in range(n)]
-        assert partition == [0, 0, 1, 1]
+        assert dec_s.output[0] == [0, 0, 1, 1]
 
     def test_matches_handwritten_maxcut(self) -> None:
         """Verify CP-generated programs produce identical results to hand-written."""
         import pathlib
 
-        from xqvm_py import XQMX, Executor, Vec, XQMXMode, program_from_xqasm
-        from xqvm_py import XQMXDomain as D
-
         maxcut_dir = pathlib.Path(__file__).parent / "fixtures" / "maxcut"
 
         # Load hand-written programs
-        hw_enc = program_from_xqasm((maxcut_dir / "encoder.xqasm").read_text())
-        hw_ver = program_from_xqasm((maxcut_dir / "verifier.xqasm").read_text())
-        hw_dec = program_from_xqasm((maxcut_dir / "decoder.xqasm").read_text())
+        hw_enc = (maxcut_dir / "encoder.xqasm").read_text()
+        hw_ver = (maxcut_dir / "verifier.xqasm").read_text()
+        hw_dec = (maxcut_dir / "decoder.xqasm").read_text()
 
         # Load CP-generated programs
         problem = build_maxcut_problem()
         programs = problem.compile()
-        cp_enc = program_from_xqasm(programs.encoder)
-        cp_ver = program_from_xqasm(programs.verifier)
-        cp_dec = program_from_xqasm(programs.decoder)
+        cp_enc = programs.encoder
+        cp_ver = programs.verifier
+        cp_dec = programs.decoder
 
         n = 4
-        edge_data = [0, 1, 10, 0, 2, 20, 0, 3, 30, 1, 2, 15, 1, 3, 25, 2, 3, 35]
-        edge_vec = Vec.from_list(edge_data)
+        edge_vec = [0, 1, 10, 0, 2, 20, 0, 3, 30, 1, 2, 15, 1, 3, 25, 2, 3, 35]
 
         # Bisection sample
-        sample = XQMX(mode=XQMXMode.SAMPLE, domain=D.BINARY, size=n)
-        sample.linear[2] = 1
-        sample.linear[3] = 1
+        sample = XqmxSample.binary([0, 0, 1, 1])
 
-        def run(prog, inputs):
-            ex = Executor()
-            ex.execute(prog, inputs, output_slots=16)
-            return ex.state
+        run = _run_program
 
         # --- Compare encoders ---
         hw_s = run(hw_enc, {0: n, 1: edge_vec})
@@ -607,8 +521,8 @@ class TestMaxCutPipeline:
         cp_model = cp_s.output[0]
 
         assert hw_model.size == cp_model.size
-        assert hw_model.linear == cp_model.linear
-        assert hw_model.quadratic == cp_model.quadratic
+        assert hw_model.linear_items() == cp_model.linear_items()
+        assert hw_model.quadratic_items() == cp_model.quadratic_items()
 
         # --- Compare verifiers ---
         # The hand-written verifier keeps the old three-slot contract; the
@@ -621,70 +535,68 @@ class TestMaxCutPipeline:
         # --- Compare decoders ---
         hw_s = run(hw_dec, {0: sample, 1: n})
         cp_s = run(cp_dec, {0: sample, 1: n})
-        hw_part = hw_s.output[0]
-        cp_part = cp_s.output[0]
-        assert [hw_part.get(i) for i in range(n)] == [cp_part.get(i) for i in range(n)]
+        assert hw_s.output[0] == cp_s.output[0]
 
 
 # ---------------------------------------------------------------------------
-# Post-compilation verification tests
+# Post-compilation check tests
 # ---------------------------------------------------------------------------
 
 
-class TestPostCompilationVerification:
-    """verify_source is called on every compiled program inside compile()."""
+class TestPostCompilationCheck:
+    """check_source is called on every compiled program inside compile()."""
 
-    def test_tsp_all_programs_pass_verification(self) -> None:
-        # compile() should not raise -- verifier accepts all three programs.
+    def test_tsp_all_programs_pass_check(self) -> None:
+        # compile() should not raise -- the checker accepts all three programs.
         problem = build_tsp_problem()
         programs = problem.compile()
         assert programs is not None
 
-    def test_maxcut_all_programs_pass_verification(self) -> None:
+    def test_maxcut_all_programs_pass_check(self) -> None:
         problem = build_maxcut_problem()
         programs = problem.compile()
         assert programs is not None
 
-    def test_verify_compiled_called_per_program(self) -> None:
-        # Monkey-patch verify_source to record which sources were checked.
+    def test_check_compiled_called_per_program(self) -> None:
+        # Monkey-patch check_source to record which sources were checked.
 
         captured: list[str] = []
 
         original = None
         try:
-            import xqffi.verifier as _v
+            import xqffi.checker as _c
 
-            original = _v.verify_source
-            _v.verify_source = lambda src: captured.append(src)  # type: ignore[method-assign]
+            original = _c.check_source
+            _c.check_source = lambda src: captured.append(src)  # type: ignore[method-assign]
 
             problem = build_tsp_problem()
             programs = problem.compile()
         finally:
             if original is not None:
-                import xqffi.verifier as _v2
+                import xqffi.checker as _c2
 
-                _v2.verify_source = original  # type: ignore[method-assign]
+                _c2.check_source = original  # type: ignore[method-assign]
 
-        # All three programs must have been verified.
+        # All three programs must have been checked.
         assert len(captured) == 3
         assert programs.encoder in captured
         assert programs.verifier in captured
         assert programs.decoder in captured
 
-    def test_verification_error_names_failing_program(self) -> None:
-        import xqffi.verifier as xfv
+    def test_check_error_names_failing_program(self) -> None:
+        import xqffi.checker as xfc
 
-        original = xfv.verify_source
+        original = xfc.check_source
 
         def _always_fail(src: str) -> None:
             raise ValueError("NoActiveLoop: NEXT at byte 0x0000 outside a RANGE block")
 
         try:
-            xfv.verify_source = _always_fail  # type: ignore[method-assign]
-            with pytest.raises(ValueError, match="encoder verification failed"):
+            xfc.check_source = _always_fail  # type: ignore[method-assign]
+            with pytest.raises(ValueError, match="encoder check failed"):
                 build_tsp_problem().compile()
         finally:
-            xfv.verify_source = original  # type: ignore[method-assign]
+            xfc.check_source = original  # type: ignore[method-assign]
 
 
 # ---------------------------------------------------------------------------
@@ -692,13 +604,34 @@ class TestPostCompilationVerification:
 # ---------------------------------------------------------------------------
 
 
-def _run_program(source: str, inputs: dict[int, object]) -> object:
-    """Execute an .xqasm program on the Python reference VM."""
-    from xqvm_py import Executor, program_from_xqasm
+class _Run:
+    """One run's outputs, indexed by slot."""
 
-    executor = Executor()
-    executor.execute(program_from_xqasm(source), inputs, output_slots=16)
-    return executor.state
+    def __init__(self, output: list[object]) -> None:
+        self.output = output
+
+
+def _run_program(source: str, inputs: dict[int, object]) -> _Run:
+    """Execute an .xqasm program on the VM, calldata keyed by slot."""
+    vm = VM()
+    vm.set_calldata([inputs.get(slot) for slot in range(max(inputs, default=-1) + 1)])
+    vm.set_output_slots(16)
+    vm.run(source)
+    return _Run(vm.outputs())
+
+
+def _run_decoder(
+    programs: CompiledPrograms,
+    *,
+    size: int,
+    values: dict[int, int],
+    scalar: int,
+    slots: int,
+) -> list[list[int]]:
+    """Run the decoder over a binary sample and return its output vectors."""
+    sample = XqmxSample.binary([values.get(index, 0) for index in range(size)])
+    output = _run_program(programs.decoder, {0: sample, 1: scalar}).output
+    return [list(output[slot]) for slot in range(slots)]
 
 
 def _encode(programs: CompiledPrograms, calldata: list[object]) -> object:
@@ -721,15 +654,13 @@ def _verify(
     ``integer_k`` declares the sample's own domain width, which is the
     solver's word and need not match the model's.
     """
-    from xqvm_py import XQMX
-
     if integer_k is not None:
-        sample = XQMX.integer_sample(model.size, integer_k, rows=model.rows, cols=model.cols)
+        domain = VmDomain.integer(integer_k)
     else:
-        build = XQMX.spin_sample if spin else XQMX.binary_sample
-        sample = build(model.size, rows=model.rows, cols=model.cols)
+        domain = VmDomain.SPIN if spin else VmDomain.BINARY
+    sample = XqmxSample.default(domain, model.size, rows=model.rows, cols=model.cols)
     for index, value in values.items():
-        sample.linear[index] = value
+        sample.set_linear(index, value)
 
     inputs = dict(enumerate([*calldata, model, sample]))
     return _run_program(programs.verifier, inputs).output[1]
@@ -990,12 +921,15 @@ class TestVerifierChecksEveryConstraint:
             problem.model.apply_onehot_row(i, 100)
 
         programs = problem.compile()
-        calldata = [2]
+        calldata = [3]
         model = _encode(programs, calldata)
 
-        assert _verify(programs, calldata, model, {0: 1, 3: 1}) == 1
-        # Row sums still come to 1 each, but the entries are not 0/1.
-        assert _verify(programs, calldata, model, {0: 2, 1: -1, 3: 1}) == 0
+        assert _verify(programs, calldata, model, {0: 1, 4: 1, 8: 1}) == 1
+        # A spin sample whose rows read [1, 1, -1]: every row sums to 1, but
+        # the entries are not 0/1. An XqmxSample holds only values of its own
+        # domain, so a spin sample is how a non-binary value reaches the
+        # verifier.
+        assert _verify(programs, calldata, model, _ones(0, 1, 3, 4, 6, 7), spin=True) == 0
 
     def test_spin_domain_admits_plus_and_minus_one(self) -> None:
         """A spin model is checked against -1/+1, not 0/1."""
@@ -1009,7 +943,8 @@ class TestVerifierChecksEveryConstraint:
         model = _encode(programs, calldata)
 
         assert _verify(programs, calldata, model, {0: 1, 1: -1}, spin=True) == 1
-        assert _verify(programs, calldata, model, {0: 0}, spin=True) == 0
+        # A binary sample is all zeros by default, and 0 is not a spin.
+        assert _verify(programs, calldata, model, {}) == 0
 
     def test_check_lands_inside_the_loop_that_declared_it(self) -> None:
         """A constraint declared in a loop is checked once per iteration."""
@@ -1208,26 +1143,104 @@ class TestCoercionRejections:
 
 
 class TestOutputAccessRejections:
-    """Outputs are write-only, append-only vectors: random-access read and
-    write have no assembly encoding."""
+    """An output is append-only without length= and index-only with it; each
+    access the other mode needs is refused at record time."""
 
-    def test_indexed_output_write_rejected(self) -> None:
+    def test_indexed_output_write_without_length_rejected(self) -> None:
         problem = Problem("OutputWrite")
         out = problem.output("tour", type=Types.Vec)
         with pytest.raises(
             TypeError,
-            match=r"Random-access write to output 'tour' is not supported; use tour\.append\(value\) instead",
+            match=r"Writing to output 'tour' by index needs a declared length; "
+            r"declare it with problem\.output\('tour', length=n\)",
         ):
             out[0] = 1
 
-    def test_indexed_output_read_rejected(self) -> None:
+    def test_indexed_output_read_without_length_rejected(self) -> None:
         problem = Problem("OutputRead")
         out = problem.output("tour", type=Types.Vec)
         with pytest.raises(
             TypeError,
-            match=r"Reading from output 'tour' is not supported; outputs are write-only via \.append\(value\)",
+            match=r"Reading from output 'tour' by index needs a declared length",
         ):
             _ = out[0]
+
+    def test_append_to_an_output_with_length_rejected(self) -> None:
+        problem = Problem("OutputAppendLength")
+        out = problem.output("tour", type=Types.Vec, length=3)
+        with pytest.raises(
+            TypeError,
+            match=r"Output 'tour' was declared with length= and is filled by index; "
+            r"write tour\[i\] = value instead of tour\.append\(value\)",
+        ):
+            out.append(1)
+
+    @pytest.mark.parametrize("length", [0, -2])
+    def test_literal_length_below_one_rejected(self, length: int) -> None:
+        problem = Problem("OutputZeroLength")
+        with pytest.raises(
+            ValueError,
+            match=rf"Output 'tour' needs a length= of at least 1; got {length}",
+        ):
+            problem.output("tour", type=Types.Vec, length=length)
+
+    @pytest.mark.parametrize("extra", [0, 2])
+    def test_length_reading_another_output_rejected(self, extra: int) -> None:
+        problem = Problem("OutputLengthFromOutput")
+        counts = problem.output("counts", type=Types.Vec, length=1)
+        with pytest.raises(
+            ValueError,
+            match=r"Output 'tour' has a length= that reads output 'counts'; "
+            r"every length= is evaluated before any output is filled",
+        ):
+            problem.output("tour", type=Types.Vec, length=counts[0] + extra)
+
+    @pytest.mark.parametrize("index", [3, -1])
+    def test_literal_write_outside_a_literal_length_rejected(self, index: int) -> None:
+        problem = Problem("OutputWriteBounds")
+        out = problem.output("tour", type=Types.Vec, length=3)
+        with pytest.raises(
+            ValueError,
+            match=rf"Index {index} is outside output 'tour', which has length 3",
+        ):
+            out[index] = 1
+
+    def test_literal_read_outside_a_literal_length_rejected(self) -> None:
+        problem = Problem("OutputReadBounds")
+        out = problem.output("tour", type=Types.Vec, length=3)
+        with pytest.raises(
+            ValueError,
+            match=r"Index 3 is outside output 'tour', which has length 3",
+        ):
+            _ = out[3]
+
+    @pytest.mark.parametrize("symbolic", [False, True])
+    def test_iterating_an_output_with_length_rejected(self, symbolic: bool) -> None:
+        problem = Problem("OutputIter")
+        n = problem.input("n", type=Types.Int)
+        out = problem.output("tour", type=Types.Vec, length=n if symbolic else 3)
+        with pytest.raises(
+            TypeError,
+            match=r"Output 'tour' is not iterable; walk its indices with problem\.range\(0, length\)",
+        ):
+            list(out)
+        with pytest.raises(TypeError, match=r"not iterable"):
+            _ = 1 in out
+
+    def test_iterating_an_append_only_output_rejected(self) -> None:
+        problem = Problem("OutputIterAppend")
+        out = problem.output("tour", type=Types.Vec)
+        with pytest.raises(
+            TypeError,
+            match=r"Output 'tour' is not iterable; it is append-only, so nothing reads it back",
+        ):
+            list(out)
+
+    def test_literal_index_against_a_symbolic_length_is_left_to_the_vm(self) -> None:
+        problem = Problem("OutputSymbolicLength")
+        n = problem.input("n", type=Types.Int)
+        out = problem.output("tour", type=Types.Vec, length=n)
+        out[7] = 1
 
     def test_non_vec_output_rejected(self) -> None:
         problem = Problem("NonVecOutput")
@@ -1375,9 +1388,9 @@ class TestBranchArmPartitioning:
 class TestDecoderBlockRejections:
     """_partition_program drops every action recorded after the first
     output() from the encoder and verifier, so the decoder is the only
-    program that sees them.  The decoder emits loops and .append() only;
-    anything else it cannot emit must be refused rather than dropped,
-    which used to leave a silently empty output vector."""
+    program that sees them.  The decoder emits loops, branches and output
+    writes only; anything else it cannot emit must be refused rather than
+    dropped, which used to leave a silently empty output vector."""
 
     @staticmethod
     def _problem_with_output(name: str) -> tuple[Problem, OutputRef]:
@@ -1385,17 +1398,6 @@ class TestDecoderBlockRejections:
         n = problem.input("n", type=Types.Int)
         problem.define_model(size=n, domain=Domain.BINARY)
         return problem, problem.output("out", type=Types.Vec)
-
-    def test_branch_inside_output_block_rejected(self) -> None:
-        problem, out = self._problem_with_output("DecoderBranch")
-        with problem.range(0, 4) as k:
-            problem.branch(k > 1, lambda: out.append(1), lambda: out.append(0))
-
-        with pytest.raises(
-            RuntimeError,
-            match=r"branch\(\) is not supported inside a decoder output block",
-        ):
-            problem.compile()
 
     def test_action_after_output_rejected(self) -> None:
         problem, _out = self._problem_with_output("DecoderStow")
@@ -1418,8 +1420,8 @@ class TestDecoderRegisterRemapping:
     so a sample read and a loop variable must be retargeted at those, at any
     depth.  Only ColFindExpr and GetLineExpr used to be remapped, and only at
     the top level, so rowsum/colsum/rowfind and any read nested inside
-    arithmetic emitted the recording-time register and failed decoder
-    verification with ReadUnsetRegister."""
+    arithmetic emitted the recording-time register and failed the
+    decoder's check with ReadUnsetRegister."""
 
     @staticmethod
     def _decode(name: str, grid: bool, value_fn: Callable[[Problem, Any], Any]) -> str:
@@ -1533,13 +1535,31 @@ class TestDecoderRegisterFileIsTotal:
     def test_output_declared_inside_a_loop_rejected(self) -> None:
         problem, n = self._flat("DecOutputInLoop")
         with problem.range(0, n) as _i:
-            _out = problem.output("o", type=Types.Vec)
+            with pytest.raises(
+                RuntimeError,
+                match=r"problem\.output\('o'\) is called inside a range\(\) or iter\(\) block",
+            ):
+                problem.output("o", type=Types.Vec)
 
+    def test_output_declared_inside_an_iter_block_rejected(self) -> None:
+        problem = Problem("DecOutputInIter")
+        n = problem.input("n", type=Types.Int)
+        w = problem.input("w", type=Types.Vec)
+        problem.define_model(size=n, domain=Domain.BINARY)
+        with problem.iter(w, 0, n) as (_idx, _val):
+            with pytest.raises(
+                RuntimeError,
+                match=r"problem\.output\('o'\) is called inside a range\(\) or iter\(\) block",
+            ):
+                problem.output("o", type=Types.Vec)
+
+    def test_output_declared_inside_a_branch_arm_rejected(self) -> None:
+        problem, n = self._flat("DecOutputInArm")
         with pytest.raises(
             RuntimeError,
-            match=r"closes a loop it never opened",
+            match=r"problem\.output\('o'\) is called inside a branch\(\) arm",
         ):
-            problem.compile()
+            problem.branch(n > 1, lambda: problem.output("o", type=Types.Vec), None)
 
     # -- the single scalar -----------------------------------------------
 
@@ -1656,24 +1676,38 @@ class TestDecoderRegisterFileIsTotal:
 
         with pytest.raises(
             RuntimeError,
-            match=r"iter\(\) is not supported inside a decoder output block",
+            match=r"iter\(\) is not supported after the first problem\.output\(\)",
         ):
             problem.compile()
 
-    # -- appends across output blocks -------------------------------------
+    # -- filling outputs in any order -------------------------------------
 
-    def test_append_to_an_earlier_output_rejected(self) -> None:
-        problem, n = self._flat("DecCrossBlock")
+    def test_two_outputs_filled_in_one_loop(self) -> None:
+        problem, n = self._flat("DecInterleaved")
         a = problem.output("a", type=Types.Vec)
-        _b = problem.output("b", type=Types.Vec)
+        b = problem.output("b", type=Types.Vec)
+        with problem.range(0, n) as i:
+            a.append(problem.sample.getline(i))
+            b.append(problem.sample.getline(i) + 1)
+
+        programs = problem.compile()
+
+        assert "; === Decode ===\nVECI r2  ; a\nVECI r3  ; b\n" in programs.decoder
+        decoded = _run_decoder(programs, size=3, values=_ones(0, 2), scalar=3, slots=2)
+        assert decoded == [[1, 0, 1], [2, 1, 2]]
+
+    def test_an_earlier_output_filled_after_a_later_one_is_declared(self) -> None:
+        problem, n = self._flat("DecLateFill")
+        a = problem.output("a", type=Types.Vec)
+        b = problem.output("b", type=Types.Vec)
+        with problem.range(0, n) as i:
+            b.append(i)
         with problem.range(0, n) as i:
             a.append(problem.sample.getline(i))
 
-        with pytest.raises(
-            RuntimeError,
-            match=r"'a\.append\(\)' is recorded after output 'b' was declared",
-        ):
-            problem.compile()
+        decoded = _run_decoder(problem.compile(), size=3, values=_ones(1), scalar=3, slots=2)
+
+        assert decoded == [[0, 1, 0], [0, 1, 2]]
 
     def test_two_outputs_each_filled_in_its_own_block(self) -> None:
         problem, n = self._flat("DecTwoOutputs")
@@ -1692,6 +1726,185 @@ class TestDecoderRegisterFileIsTotal:
         assert "VECI r3" in decoder
         assert "VECPUSH r3" in decoder
         assert "PUSH 1\nOUTPUT r3" in decoder
+        decoded = _run_decoder(problem.compile(), size=2, values=_ones(1), scalar=2, slots=2)
+        assert decoded == [[0, 1], [1, 2]]
+
+
+# ---------------------------------------------------------------------------
+# Indexed outputs
+# ---------------------------------------------------------------------------
+
+
+class TestIndexedOutputs:
+    """An output declared with length= starts as that many zeros in the
+    decoder, so index writes (VECSET) and reads (VECGET) land in bounds.
+    Every test runs the decoder: earlier output bugs compiled cleanly and
+    shipped empty vectors."""
+
+    @staticmethod
+    def _flat(name: str) -> tuple[Problem, InputRef]:
+        problem = Problem(name)
+        n = problem.input("n", type=Types.Int)
+        problem.define_model(size=n, domain=Domain.BINARY)
+        return problem, n
+
+    def test_reversed_fill_with_length_from_the_scalar(self) -> None:
+        problem, n = self._flat("IdxReversed")
+        out = problem.output("rev", type=Types.Vec, length=n)
+        with problem.range(0, n) as i:
+            out[n - 1 - i] = problem.sample.getline(i) + i
+
+        programs = problem.compile()
+
+        assert "VECI r2  ; rev\nPUSH 0\nLOAD r1\nRANGE\n  PUSH 0\n  VECPUSH r2\nNEXT" in programs.decoder
+        assert "VECSET r2" in programs.decoder
+        decoded = _run_decoder(programs, size=3, values=_ones(0), scalar=3, slots=1)
+        assert decoded == [[2, 1, 1]]
+
+    def test_literal_length_with_some_slots_left_zero(self) -> None:
+        problem, _n = self._flat("IdxLiteral")
+        out = problem.output("o", type=Types.Vec, length=4)
+        out[2] = problem.sample.getline(1) + 5
+
+        decoded = _run_decoder(problem.compile(), size=3, values=_ones(1), scalar=3, slots=1)
+
+        assert decoded == [[0, 0, 6, 0]]
+
+    def test_length_from_a_sample_read(self) -> None:
+        problem, n = self._flat("IdxSampleLength")
+        out = problem.output("o", type=Types.Vec, length=problem.sample.getline(0) + 2)
+        out[0] = n
+
+        programs = problem.compile()
+
+        assert "PUSH 0\nPUSH 0\nGETLINE r0\nPUSH 2\nADD\nRANGE" in programs.decoder
+        decoded = _run_decoder(programs, size=3, values=_ones(0), scalar=3, slots=1)
+        assert decoded == [[3, 0, 0]]
+
+    def test_read_in_an_appended_value(self) -> None:
+        problem, n = self._flat("IdxRead")
+        a = problem.output("a", type=Types.Vec, length=n)
+        b = problem.output("b", type=Types.Vec)
+        with problem.range(0, n) as i:
+            a[i] = problem.sample.getline(i)
+        with problem.range(0, n) as i:
+            b.append(a[i] * 10 + i)
+
+        programs = problem.compile()
+
+        assert "LOAD r10\n  VECGET r2" in programs.decoder
+        decoded = _run_decoder(programs, size=3, values=_ones(0, 2), scalar=3, slots=2)
+        assert decoded == [[1, 0, 1], [10, 1, 12]]
+
+
+# ---------------------------------------------------------------------------
+# Conditional decoder outputs
+# ---------------------------------------------------------------------------
+
+
+class TestDecoderBranch:
+    """branch() after the first output() is emitted by the decoder alone:
+    each arm recurses into the decoder's own walker, so an arm takes
+    .append(), out[i] = v, range() and a nested branch().  It used to be
+    refused, and before that its appends were silently dropped."""
+
+    @staticmethod
+    def _flat(name: str) -> tuple[Problem, InputRef]:
+        problem = Problem(name)
+        n = problem.input("n", type=Types.Int)
+        problem.define_model(size=n, domain=Domain.BINARY)
+        return problem, n
+
+    def test_conditional_append_over_the_sample(self) -> None:
+        problem, n = self._flat("BrSelected")
+        out = problem.output("selected", type=Types.Vec)
+        with problem.range(0, n) as i:
+            problem.branch(problem.sample.getline(i) == 1, lambda: out.append(i), None)
+
+        programs = problem.compile()
+
+        assert "NOT\n  JUMPI .1" in programs.decoder
+        decoded = _run_decoder(programs, size=5, values=_ones(0, 3, 4), scalar=5, slots=1)
+        assert decoded == [[0, 3, 4]]
+
+    def test_condition_over_a_loop_variable_with_a_default_arm(self) -> None:
+        problem, n = self._flat("BrLoopVar")
+        out = problem.output("o", type=Types.Vec)
+        with problem.range(0, n) as k:
+            problem.branch(k > 1, lambda: out.append(1), lambda: out.append(0))
+
+        decoded = _run_decoder(problem.compile(), size=4, values={}, scalar=4, slots=1)
+
+        assert decoded == [[0, 0, 1, 1]]
+
+    def test_loop_inside_an_arm(self) -> None:
+        problem, n = self._flat("BrLoopInArm")
+        out = problem.output("o", type=Types.Vec)
+
+        def fill() -> None:
+            with problem.range(0, n) as j:
+                out.append(problem.sample.getline(j))
+
+        problem.branch(problem.sample.getline(0) == 1, fill, lambda: out.append(-1))
+
+        programs = problem.compile()
+
+        assert _run_decoder(programs, size=3, values=_ones(0, 2), scalar=3, slots=1) == [[1, 0, 1]]
+        assert _run_decoder(programs, size=3, values=_ones(2), scalar=3, slots=1) == [[-1]]
+
+    def test_nested_branch(self) -> None:
+        problem, n = self._flat("BrNested")
+        out = problem.output("o", type=Types.Vec)
+        with problem.range(0, n) as i:
+            problem.branch(
+                problem.sample.getline(i) == 1,
+                lambda: problem.branch(i > 0, lambda: out.append(i), lambda: out.append(100)),
+                None,
+            )
+
+        decoded = _run_decoder(problem.compile(), size=4, values=_ones(0, 2, 3), scalar=4, slots=1)
+
+        assert decoded == [[100, 2, 3]]
+
+    def test_indexed_write_inside_an_arm(self) -> None:
+        problem, n = self._flat("BrIndexed")
+        out = problem.output("o", type=Types.Vec, length=n)
+
+        def mark(i: Any) -> None:
+            out[i] = i + 1
+
+        with problem.range(0, n) as i:
+            problem.branch(problem.sample.getline(i) == 1, lambda: mark(i), None)
+
+        decoded = _run_decoder(problem.compile(), size=4, values=_ones(1, 3), scalar=4, slots=1)
+
+        assert decoded == [[0, 2, 0, 4]]
+
+    def test_two_branches_get_distinct_targets(self) -> None:
+        problem, n = self._flat("BrTwo")
+        a = problem.output("a", type=Types.Vec)
+        b = problem.output("b", type=Types.Vec)
+        with problem.range(0, n) as i:
+            problem.branch(problem.sample.getline(i) == 1, lambda: a.append(i), None)
+        with problem.range(0, n) as i:
+            problem.branch(problem.sample.getline(i) == 0, lambda: b.append(i), None)
+
+        programs = problem.compile()
+
+        assert [programs.decoder.count(f"TARGET .{t}\n") for t in range(4)] == [1, 1, 1, 1]
+        decoded = _run_decoder(programs, size=4, values=_ones(1, 2), scalar=4, slots=2)
+        assert decoded == [[1, 2], [0, 3]]
+
+    def test_unsupported_action_inside_an_arm_rejected(self) -> None:
+        problem, n = self._flat("BrStowInArm")
+        _out = problem.output("o", type=Types.Vec)
+        problem.branch(n > 1, lambda: problem.stow("scratch", 1), None)
+
+        with pytest.raises(
+            RuntimeError,
+            match=r"Action 'stow' recorded after problem\.output\(\) is not emitted by the decoder",
+        ):
+            problem.compile()
 
 
 # ---------------------------------------------------------------------------
@@ -1699,13 +1912,11 @@ class TestDecoderRegisterFileIsTotal:
 # ---------------------------------------------------------------------------
 
 
-def _integer_sample(size: int, k: int, values: dict[int, int]) -> object:
+def _integer_sample(size: int, k: int, values: dict[int, int]) -> XqmxSample:
     """An integer sample over {0, ..., k-1} with the given values set."""
-    from xqvm_py import XQMX
-
-    sample = XQMX.integer_sample(size, k)
+    sample = XqmxSample.default(VmDomain.integer(k), size)
     for index, value in values.items():
-        sample.linear[index] = value
+        sample.set_linear(index, value)
     return sample
 
 
@@ -1719,9 +1930,9 @@ class TestIntegerDomainKForm:
         programs = problem.compile()
 
         model = _encode(programs, [3])
-        assert model.domain is XQMXDomain.INTEGER
+        assert model.domain == VmDomain.integer(4)
         assert model.size == 3
-        assert model.integer_k == 4
+        assert model.k == 4
 
     def test_the_width_is_pushed_after_the_size(self) -> None:
         # XQMX pops k, then size, so the width is the last thing pushed.
@@ -1736,7 +1947,7 @@ class TestIntegerDomainKForm:
         n = problem.input("n", type=Types.Int)
         problem.define_model(size=4, domain=Domain.INTEGER, k=n)
 
-        assert _encode(problem.compile(), [5]).integer_k == 5
+        assert _encode(problem.compile(), [5]).k == 5
 
     def test_the_verifier_accepts_a_sample_inside_the_domain(self) -> None:
         problem = Problem("IntOk")
@@ -1760,16 +1971,17 @@ class TestIntegerDomainKForm:
 
         assert _verify(programs, [3], model, {0: 4}, integer_k=5) == 0
 
-    def test_only_the_declared_size_is_domain_checked(self) -> None:
+    def test_a_sample_longer_than_the_model_is_refused(self) -> None:
+        # A VM that read only the declared size would let a longer sample
+        # through; `ENERGY` requires the sizes to match.
         problem = Problem("IntTail")
         problem.define_model(size=2, domain=Domain.INTEGER, k=3)
         programs = problem.compile()
         model = _encode(programs, [])
 
-        # Index 2 is past the model's declared size, so its value is the
-        # solver's business and not the domain check's.
-        sample_values = {0: 2, 1: 0, 2: 9}
-        assert _verify(programs, [], model, sample_values, integer_k=10) == 1
+        sample = XqmxSample.integer([2, 0, 9], 10)
+        with pytest.raises(SizeMismatch):
+            _run_program(programs.verifier, {0: model, 1: sample})
 
 
 class TestIntegerDomainRangedForm:
@@ -1779,7 +1991,7 @@ class TestIntegerDomainRangedForm:
         problem = Problem("Ranged")
         problem.define_model(size=4, domain=Domain.INTEGER, lo=-5, hi=5)
 
-        assert _encode(problem.compile(), []).integer_k == 11
+        assert _encode(problem.compile(), []).k == 11
 
     def test_a_quadratic_write_records_two_linear_corrections(self) -> None:
         problem = Problem("Shift")
@@ -1798,9 +2010,9 @@ class TestIntegerDomainRangedForm:
         problem.model.quadratic[0, 1].add(7)
         model = _encode(problem.compile(), [])
 
-        assert model.quadratic[(0, 1)] == 7
-        assert model.linear[0] == 7 * -5
-        assert model.linear[1] == 7 * -5
+        assert model.get_quad(0, 1) == 7
+        assert model.get_linear(0) == 7 * -5
+        assert model.get_linear(1) == 7 * -5
 
     def test_a_diagonal_write_corrects_twice_on_the_one_index(self) -> None:
         # Squaring y + lo asks for 2*w*lo, which the two corrections give
@@ -1810,7 +2022,7 @@ class TestIntegerDomainRangedForm:
         problem.model.quadratic[2, 2].add(3)
         model = _encode(problem.compile(), [])
 
-        assert model.linear[2] == 2 * 3 * -5
+        assert model.get_linear(2) == 2 * 3 * -5
 
     def test_a_linear_write_is_not_corrected(self) -> None:
         problem = Problem("ShiftLinear")
@@ -1819,7 +2031,7 @@ class TestIntegerDomainRangedForm:
 
         kinds = [action.kind for action in problem._actions]
         assert kinds == ["define_model", "add_linear"]
-        assert _encode(problem.compile(), []).linear[0] == 7
+        assert _encode(problem.compile(), []).get_linear(0) == 7
 
     def test_an_unshifted_model_emits_no_correction(self) -> None:
         problem = Problem("NoShift")
@@ -1872,7 +2084,7 @@ class TestIntegerDomainRangedForm:
             problem.model.linear[0] = 7
 
         problem.model.linear[0].add(7)
-        assert _encode(problem.compile(), []).linear[0] == 7 + 3 * -5
+        assert _encode(problem.compile(), []).get_linear(0) == 7 + 3 * -5
 
     def test_a_runtime_lo_collides_with_a_decoder_loop_bound(self) -> None:
         # The decoder is handed the sample and exactly one scalar, and every
@@ -1899,7 +2111,7 @@ class TestCategoricalDomain:
 
         kinds = [action.kind for action in problem._actions]
         assert kinds == ["input", "define_model", "range_start", "onehot_row", "range_end"]
-        assert problem.model.domain is XQMXDomain.BINARY
+        assert problem.model.domain is Domain.BINARY
         assert problem.model.is_2d
 
         model = _encode(problem.compile(), [4])
@@ -1915,12 +2127,10 @@ class TestCategoricalDomain:
             out.append(problem.sample.case(v))
         programs = problem.compile()
 
-        from xqvm_py import XQMX
-
-        sample = XQMX.binary_sample(9, rows=3, cols=3)
+        sample = XqmxSample.default(VmDomain.BINARY, 9, rows=3, cols=3)
         # Variable 0 takes case 2, variable 1 takes case 0, variable 2 none.
-        sample.linear[2] = 1
-        sample.linear[3] = 1
+        sample.set_linear(2, 1)
+        sample.set_linear(3, 1)
         state = _run_program(programs.decoder, {0: sample, 1: 3})
 
         assert list(state.output[0]) == [2, 0, -1]
@@ -2012,20 +2222,31 @@ class TestDomainArgumentRejections:
 
 
 class TestDomainEnum:
-    """Domain wraps XQMXDomain, and define_model takes either."""
+    """Domain members are the domain names, matching the VM's Domain.name."""
 
-    @pytest.mark.parametrize("member", list(XQMXDomain))
-    def test_lookup_by_value_normalises(self, member: XQMXDomain) -> None:
-        assert Domain(member).value is member
+    @pytest.mark.parametrize(
+        ("member", "vm_domain"),
+        [(Domain.BINARY, VmDomain.BINARY), (Domain.SPIN, VmDomain.SPIN), (Domain.INTEGER, VmDomain.integer(4))],
+    )
+    def test_values_match_the_vm_domain_names(self, member: Domain, vm_domain: VmDomain) -> None:
+        assert member.value == vm_domain.name
+        assert Domain(vm_domain.name) is member
 
-    def test_define_model_accepts_the_vm_enum(self) -> None:
-        problem = Problem("Either")
-        problem.define_model(size=4, domain=XQMXDomain.BINARY)
+    @pytest.mark.parametrize("kwargs", [{}, {"k": 4}], ids=["no-k", "with-k"])
+    @pytest.mark.parametrize("vm_domain", [VmDomain.BINARY, VmDomain.integer(4)], ids=["binary", "integer"])
+    def test_define_model_rejects_the_vm_domain(self, vm_domain: VmDomain, kwargs: dict) -> None:
+        # xquad.types re-exports this class as `Domain` too; it matches no
+        # xqcp.Domain member, so any form of it is refused before recording.
+        with pytest.raises(TypeError, match=r"takes an xqcp\.Domain member.*of type xqffi\.vm\.Domain"):
+            Problem("Vm").define_model(size=4, domain=vm_domain, **kwargs)
 
-        assert problem.model.domain is XQMXDomain.BINARY
+    @pytest.mark.parametrize("value", ["binary", None])
+    def test_define_model_rejects_a_domain_value(self, value: object) -> None:
+        with pytest.raises(TypeError, match=r"takes an xqcp\.Domain member"):
+            Problem("Value").define_model(size=4, domain=value)
 
     def test_categorical_has_no_vm_counterpart(self) -> None:
-        assert Domain.CATEGORICAL.value is None
+        assert Domain.CATEGORICAL.value == "categorical"
 
 
 class TestConstraintsAreBinaryOnly:

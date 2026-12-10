@@ -1,23 +1,20 @@
 # Releasing the xquad toolchain
 
-Cutting a release publishes eleven artefacts in one shot from a single
+Cutting a release publishes these artefacts in one shot from a single
 `v<X.Y.Z>` git tag:
 
 | # | Artefact | Registry | Ordering |
 |---|----------|----------|----------|
-| 1 | [`xqvm`](xqvm/) | crates.io | before xqasm, xqcli |
-| 2 | [`xqasm`](xqasm/) | crates.io | before xqcli |
-| 3 | [`xqcli`](xqcli/) | crates.io | last Rust crate |
-| 4 | [`xqffi`](xqffi/) abi3 wheels + sdist | PyPI | before peers (2 abi3 wheels + sdist) |
-| 5 | [`xqvm_py`](xqvm_py/) sdist | PyPI | before xquad |
-| 6 | [`xqcp`](xqcp/) sdist | PyPI | before xquad |
-| 7 | [`xqsa`](xqsa/) sdist | PyPI | before xquad |
-| 8 | [`xquad`](xquad/) sdist | PyPI | last -- depends on 4-7 |
-| 9 | GitLab Release notes | GitLab | last -- `release:notes` |
+| 1 | [`xqvm`](xqvm/) | crates.io | before xqasm |
+| 2 | [`xqasm`](xqasm/) | crates.io | last Rust crate |
+| 3 | `xquad`: 4 abi3 wheels (Linux x86_64 and aarch64, macOS arm64 and x86_64) + sdist, carrying `xqffi`, `xqcp`, `xqsa`, `xquad` and the `xquad` command | PyPI | after the crates |
+| 4 | GitLab Release notes | GitLab | last -- `release:notes` |
 
 Triggered by `.gitlab/ci/release.yml`; see that file for the exact
-ordering and rules. `xqffi` the Rust *crate* stays `publish = false`
-(cdylib-only, consumed via PyPI). The release-notes step generates
+ordering and rules. `xquad` is the only PyPI distribution: maturin
+builds it from the root `pyproject.toml`, compiling the `xqffi` crate
+into the wheel. `xqffi` the Rust *crate* stays `publish = false`
+(cdylib-only, shipped inside the `xquad` wheel). The release-notes step generates
 notes from conventional-commit history via [git-cliff] (config in
 [`cliff.toml`](cliff.toml)) and creates the GitLab Release page; no
 in-tree `CHANGELOG.md` exists -- the release page is the canonical
@@ -31,13 +28,12 @@ view.
 Variables**; masked + protected):
 
 - `CARGO_REGISTRY_TOKEN` -- crates.io API token from
-  `ops@postquant.xyz`. Scope to `xqvm`, `xqasm`, `xqcli` publish-new
+  `ops@postquant.xyz`. Scope to `xqvm`, `xqasm` publish-new
   + publish-update.
 
-**PyPI Trusted Publishing (OIDC)** -- no long-lived token in CI. Each
-of the 5 PyPI projects (`xqffi`, `xqvm_py`, `xqcp`, `xqsa`, `xquad`)
-must have a GitLab Trusted Publisher configured at
-`pypi.org/manage/project/<name>/settings/publishing/` pointing at:
+**PyPI Trusted Publishing (OIDC)** -- no long-lived token in CI. The
+`xquad` PyPI project must have a GitLab Trusted Publisher configured at
+`pypi.org/manage/project/xquad/settings/publishing/` pointing at:
 
     namespace = quip.network
     project   = xquad
@@ -46,6 +42,11 @@ must have a GitLab Trusted Publisher configured at
 
 The matching `release` environment must exist in **Settings → CI/CD →
 Environments**, restricted to protected tags `v*`.
+
+Up to 0.5, `xqffi`, `xqcp` and `xqsa` were separate PyPI projects. From
+0.6.0 they ship inside the `xquad` wheel. Their Trusted Publishers are
+retired by hand once the v0.6.0 tag has published; their 0.4.x and
+0.5.x releases stay on PyPI.
 
 ## Pre-flight
 
@@ -97,18 +98,34 @@ Before cutting a tag:
    `release:validate` runs in CI, so it needs the same tooling that
    `.gitlab/ci/setup.yml` installs for that job:
 
-       uv tool install maturin --with ziglang
+       uv tool install "maturin==$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile)" --with ziglang==0.17.1
        uv tool install 'twine>=6.1'
        bash scripts/install-cargo-tools.sh --only cargo-zigbuild
-       rustup target add aarch64-unknown-linux-gnu
+       rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
        export PATH="${HOME}/.local/share/uv/tools/maturin/bin:${PATH}"
 
-   The `PATH` export is not optional. One of the three cdylib artefacts
-   is an aarch64 wheel cross-compiled with zig as the linker, and
+   The `PATH` export is not optional. Both Linux wheels are
+   cross-compiled with zig as the linker, and
    `cargo-zigbuild` locates zig by running `python3 -m ziglang`, so the
    `python3` first on `PATH` has to be maturin's own venv python, which
    is where `--with ziglang` put the package. Without it the run fails
-   at `Failed to find zig`, after the native wheel has already built.
+   at `Failed to find zig` on the first wheel. On a host that is not
+   Linux the run also builds a wheel for that host, which the smoke test
+   installs; it is never uploaded. The maturin version is
+   `MATURIN_VERSION` in the Makefile.
+
+   The two macOS wheels are built by `release:macos-wheels` on a Mac
+   runner, not by `release:validate`. On an Apple Silicon Mac,
+   `make check-macos-wheels` runs the same script
+   (`scripts/macos-wheels.sh`): it builds both wheels into
+   `dist-macos/` with the pinned maturin and installs each into a clean
+   venv, then imports `xquad` and `xqffi` and runs a program through
+   `xquad vm run`. It needs rustup and uv only. The x86_64 wheel is
+   checked under Rosetta; on a Mac without Rosetta the script warns
+   that it was not checked, and that wheel has to be checked by hand on
+   an Intel Mac before it is published. On a tag pipeline the script
+   fails instead of warning, so a release never uploads an unchecked
+   wheel.
 
 ## Cutting a release
 
@@ -118,36 +135,76 @@ Before cutting a tag:
    allowed to create: Maintainers. This restricts who can push tags
    manually and ensures the CI-created tag is protected.
 2. **Settings → CI/CD → Variables** -- add `GITLAB_API_TOKEN` (project
-   access token, `api` scope, masked). `write_repository` is the minimum
-   needed to push tags; full `api` is simpler to configure. Used only by
-   `release:auto-tag` to look up the merged MR and push the tag.
-3. **Settings → Merge requests → Approvals** -- enable "Require code
-   owner approval" for the `main` branch and set approvals required
-   to 2. This enforces that all MRs go through both
-   `@kleczkowski` and `@meganathanmanish`.
+   access token, `api` scope, protected, masked and hidden). Protected is
+   the setting that matters: `release:prepare` runs the release branch's
+   own scripts with this token, and a protected variable is only given
+   to pipelines on protected refs, never to one on an unprotected
+   branch. `write_repository` is the minimum
+   needed to push tags; full `api` is simpler to configure. Used by
+   `release:auto-tag` to look up the merged MR and push the tag, and by
+   `release:prepare` to push the version bump and open the release MR,
+   which needs both `api` and `write_repository`. Its bot user must be
+   a Maintainer, so it can push to `release/*`. The token expires on
+   2027-06-02, and from then on both jobs fail until it is replaced.
+3. **Settings → Repository → Protected branches** -- protect `main`
+   (push: the code owners in `.gitlab/CODEOWNERS`, named one by one;
+   merge: Maintainers), `dev` and `release/*` (push and merge:
+   Maintainers), force push off on all three. `main` takes direct pushes
+   for the reopening bump only, which `scripts/check-main-direct-push.sh`
+   enforces in CI. Protecting
+   `release/*` is what runs the full CI tier, hardware included, on a
+   release candidate. The table and the reasoning are in
+   [`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md).
+4. **Settings → Merge requests** -- squash commits when merging:
+   "Allow, off by default". A release merge must not squash, and under
+   "Require" it cannot be stopped. Merge request title pattern: the
+   Conventional Commits grammar, so a bad title is rejected on the form
+   before a pipeline has to catch it.
+
+The project's approval rule is one approval from any member, and an
+author cannot approve their own merge request. `.gitlab/CODEOWNERS` is
+advisory -- code owner approval is off on every protected branch.
 
 ### Release MR flow (standard)
 
-```sh
-# 1. Create a release branch. The branch name must match release/vX.Y.Z
-#    exactly -- the CI auto-tag job matches the merge SHA against the MR
-#    API to find this branch name.
-git checkout -b release/vX.Y.Z main
+There are two long-lived lines, and the first decision is which one this
+release comes from: a **patch** (`vX.Y.Z`, Z > 0) is cut from `main`, the
+non-breaking line, and a **minor** (`vX.Y.0`) is cut from `dev`, the
+breaking one. The source line freezes until the release merges. Both
+kinds merge into `main`. The protocol behind this -- routing, the freeze,
+the back-merge -- is in
+[`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md) and is
+not restated here.
 
-# 2. Bump versions in every manifest, then regenerate the lockfiles.
-#    `make list-version-sites` prints every site and its current value;
-#    that list lives in scripts/check-version-sites.py and is not
-#    repeated here, so the prose cannot fall behind the check. In shape
-#    it is: every crate manifest, the two workspace dependency aliases in
-#    Cargo.toml, every pyproject [project] version, xqvm_py/__init__.py,
-#    every `==X.Y.Z` peer pin including xquad's optional-dependencies,
-#    and the lockfiles below.
-#    Then regenerate: `cargo check` (Cargo.lock) and `uv lock` (uv.lock).
-#    `uv lock` is not optional bookkeeping here -- `make check-uv-lock`
-#    (`uv lock --check`) runs in `verify:python` and `preflight-py` and
-#    fails the moment uv.lock is stale against any pyproject.toml, so a
-#    version bump that forgets it fails CI on this branch rather than
-#    drifting silently. Also run `cargo update -p xqvm
+```sh
+# 1. Create a release branch from its line: origin/main for a patch,
+#    origin/dev for a minor. The branch name must match release/vX.Y.Z
+#    exactly -- release:prepare reads the version from it, and the CI
+#    auto-tag job matches the merge SHA against the MR API to find it.
+git fetch origin && git switch -c release/vX.Y.Z origin/main   # or origin/dev
+
+# 2. Optional: bump by hand. release:prepare makes this commit on the
+#    first push when it is missing, so a cut is steps 1 and 3. Made
+#    here instead, it is the same change, and CI finds nothing to bump.
+#    Set every version site, then regenerate the lockfiles.
+#    `make set-version` writes all of them, in the Cargo spelling;
+#    `make list-version-sites` prints them. That list lives in
+#    scripts/check-version-sites.py and is not repeated here, so the
+#    prose cannot fall behind the check. In shape it is: every crate
+#    manifest, the two workspace dependency aliases in Cargo.toml, and
+#    the pallet fixture's lock entry. The root pyproject.toml carries no
+#    version: maturin takes it from xqffi/Cargo.toml.
+make set-version VERSION=X.Y.Z
+#    Then regenerate: `cargo check` (Cargo.lock), then
+#    `make regen-uv-lock` (uv.lock), which runs the pinned uv from the
+#    Makefile's UV_VERSION. Not a plain `uv lock`: a newer local uv
+#    rewrites uv.lock to a newer lock revision, and CI's uv reads that
+#    as current, so nothing catches it. A plain version bump leaves
+#    uv.lock unchanged, since the root project's version is dynamic and
+#    uv records none; the step matters when a dependency or the uv pin
+#    moved, and `make check-uv-lock` (`uv lock --check`, in
+#    `verify:python` and `preflight-py`) fails when uv.lock is stale
+#    against pyproject.toml. Also run `cargo update -p xqvm
 #    --manifest-path fixtures/pallet-xqvm/Cargo.toml` (standalone
 #    workspace with its own lock, which check-uv-lock does not reach).
 #    That one is enforced too, but by a different guard: the fixture
@@ -158,62 +215,106 @@ git checkout -b release/vX.Y.Z main
 #    Then confirm: `make check-version-sites TAG=vX.Y.Z`.
 git commit -s -am "chore: bump workspace to X.Y.Z"
 
-#    Main carries `X.Y.Z-dev` (Rust) / `X.Y.Z.devN` (Python) between
-#    releases, so this step usually just drops the suffix. The suffix no
-#    longer carries the resolution argument it was introduced with:
-#    `check-crate-publish` packages every workspace member into a scratch
-#    tree and resolves each against the locally packaged siblings rather
-#    than against crates.io, so a workspace version that names an
-#    already-published release can no longer pull a sibling from
-#    crates.io in place of the local source. See the `check-crate-publish`
-#    comment in the Makefile for what that target does and why. Keep the
-#    suffix as the convention that says main is unreleased. After
-#    tagging, open a follow-up that bumps main to the next `-dev` version.
+#    Both lines carry a `-dev` version between releases -- `main` the
+#    next patch, `dev` the next minor -- so this step usually just drops
+#    the suffix. The suffix no longer carries the resolution argument it
+#    was introduced with: `check-crate-publish` packages every workspace
+#    member into a scratch tree and resolves each against the locally
+#    packaged siblings rather than against crates.io, so a workspace
+#    version that names an already-published release can no longer pull
+#    a sibling from crates.io in place of the local source. See the
+#    `check-crate-publish` comment in the Makefile for what that target
+#    does and why. It is now enforced rather than conventional:
+#    `check-version-sites` fails on `main` or `dev` when either carries a
+#    release version, which is what the reopening step below answers.
 #
 #    The two ecosystems spell prereleases differently and always have:
 #    Cargo wants SemVer (`0.4.0-dev`, `0.3.0-rc1`), Python wants PEP 440
 #    (`0.4.0.dev0`, `0.3.0rc1`). One version number, two spellings.
 
-# 3. Push and open an MR using the "release" template.
+# 3. Push. CI bumps the branch if step 2 was skipped, and opens the MR.
 git push -u origin release/vX.Y.Z
 ```
 
-Title the MR `release: vX.Y.Z`. The project squashes on merge with
-`squash_commit_template = %{title}`, so the title becomes a commit
-subject and `verify:policy` checks it against the commit grammar --
-`release` is a type in `scripts/commit-grammar.sh` for exactly this
-reason, and git-cliff drops it.
+The push starts `release:prepare` (`.gitlab/ci/release.yml`; the steps
+are in `scripts/prepare-release.py`). If the branch is not at X.Y.Z with
+current lockfiles, it runs `make set-version VERSION=X.Y.Z`, regenerates
+`Cargo.lock` and `uv.lock`, and pushes `chore: bump workspace to X.Y.Z`,
+signed off by the `GITLAB_API_TOKEN` bot. It never force-pushes: if the
+branch moved meanwhile, it checks the new tip, and passes only if that
+tip already carries a bump. Then, if no merge request is open from the
+branch, it opens a draft into `main` from the `release` template, with
+the version filled in, the release type ticked from the version (Patch
+when Z > 0, Minor when Z is 0), and both maintainers as reviewers.
 
-`verify:policy` checks the title on the merge request's own pipelines,
-via `scripts/check-mr-title.sh`, so a non-conforming title fails while
-correcting it is still cheap. It used to fail only once a merge train
-had started, because the squash commit carrying the title existed only
-on the train ref; disabling the train left the title unchecked
-everywhere until the explicit check replaced that coverage.
+The bump commit's own pipeline runs `release:prepare` again, finds
+nothing to bump, and finds the MR open. Re-running the job, or bumping by
+hand before CI does, also ends with one bump commit and one MR. The job
+runs only on branch pipelines, which exist only while no MR is open from
+the branch, so an MR opened by hand first is left as it is; add both
+reviewers to it yourself. Once the job has started, the unbumped
+commit's pipeline is not cancelled by the bump's, and runs to the end.
 
-One limitation to know about when retitling a release MR: GitLab starts
-pipelines on push, not on title edits. A title changed after the last
-push is not rechecked, so retitle before your final push rather than
-after.
+`release:prepare` titles the MR `Draft: release: vX.Y.Z`; take the
+`Draft:` prefix off when the release is ready to merge. The title is
+checked against the commit grammar twice: by the title pattern
+on the merge request form, and by `verify:policy` through
+`scripts/check-mr-title.sh`. `release` is a type in
+`scripts/commit-grammar.sh`, and git-cliff drops it.
 
-If one slips through anyway, the `main` pipeline catches it after the
-merge. `verify:policy` finds an empty commit range there and checks
-what the push landed instead, which for a merge is the squash commit
-carrying the title, so a bad subject fails loudly within minutes. It is
-only a detection: the commit is on `main` and cannot be amended, and a
-subject that fails the grammar is dropped from the rendered notes by
-`filter_unconventional`. Expect the gap when previewing with
-`make changelog-release VERSION=vX.Y.Z STRIP=all OUTPUT=/dev/stdout`,
-and add the entry by hand on the GitLab Release page.
+Because a release merges unsquashed, the title is not a commit subject.
+It reaches `main` only inside the merge commit's message, below a
+GitLab-generated `merge: branch 'release/vX.Y.Z' into 'main'` subject
+that git-cliff skips, so a title edited after the last pipeline cannot
+remove anything from the release notes.
 
-Open the MR targeting `main`. Both @kleczkowski and @meganathanmanish
-must approve. After approval, merge using any strategy -- squash and
-merge commit are both supported. `release:auto-tag` detects the merged
-MR by matching `CI_COMMIT_SHA` against both `squash_commit_sha` and
-`merge_commit_sha` in the GitLab MR API.
+`verify:policy` also gates the merge on containment: the release branch
+must contain `origin/main`, or it would ship without everything `main`
+fixed since it was cut. A minor release branch cut from a `dev` that is
+missing a back-merge fails here, and the fix is to back-merge `main`
+into it.
+
+The MR targets `main`, and its author is the `GITLAB_API_TOKEN` bot, so
+both @kleczkowski and @meganathanmanish can approve it. GitLab blocks an
+author's own approval, which is why a release a maintainer opened could
+only ever be approved by the other one. The project rule asks for one
+approval; a release gets both by convention -- the last box under
+"Checked by a person" in the template, checked before merging. No rule
+enforces it, because a two-approval rule on `main` would also apply to
+every patch merge request before 1.0. Approvals reset on push, so they
+are given after the bump has landed.
+
+The template splits its checklist in two. Boxes under "Checked by CI"
+name the job that proves them, and are ticked from that job's result.
+Boxes under "Checked by a person" are judgements or actions at merge
+time, and an agent never ticks them. The "Release notes preview" slot
+takes the output of `make changelog-release VERSION=vX.Y.Z`.
+
+**Merge it without squashing.** A squashed release loses every commit
+behind it -- a minor loses everything from `dev`, a patch the fixes
+that landed on the release branch -- and the release notes come out
+empty with nothing reporting it. `release:auto-tag` would still find
+the merge, since it matches `CI_COMMIT_SHA` against both
+`squash_commit_sha` and `merge_commit_sha`; the automation tolerates
+either, the policy does not.
 
 The merge triggers `release:auto-tag` on `main`, which pushes tag
 `vX.Y.Z`. The tag then fires the rest of the release pipeline.
+
+After the tag, two follow-ups, and CI marks each one outstanding until
+it lands:
+
+1. **Reopen `main`** at the next patch's `-dev` version, by direct
+   push, following step 5 of "Cutting a release" in
+   [`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md).
+   Until it lands, `release:validate` fails on `main`'s pipelines,
+   because `main` carries a release version. The commit must change
+   the version and nothing else, or `verify:policy` fails on `main`.
+2. **Back-merge `main` into `dev`**, by direct push, following the
+   recipe in [`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md)
+   under "Back-merging". After a minor this is also where `dev` takes the
+   next minor's `-dev` version. Until it lands, `dev`'s pipelines carry a
+   standing red from `check-branch-containment`.
 
 `release:auto-tag` carries `needs: []`, so it does not wait for the
 merge commit's own `verify` / `test` / `hardware` / `docs` jobs -- the
@@ -227,7 +328,8 @@ red. See the job's comment in `.gitlab/ci/release.yml`.
 
 ### Legacy manual flow (fallback)
 
-If you need to tag without a release MR (e.g., hotfix or RC):
+If you need to tag without a release MR -- a release candidate, or a
+recovery when auto-tagging failed:
 
 ```sh
 # Bump every version site to X.Y.Z first -- step 2 of the release MR
@@ -246,20 +348,25 @@ nothing published: delete the tag, bump, and re-cut, as under "If a tag
 does get cut against a red tree" above.
 
 Release candidates take this path, and the bump is not optional for
-them either. Main carries the next version with a prerelease suffix, so
-cutting `vX.Y.Z-rc1` means moving every site to `X.Y.Z-rc1` (Cargo) /
-`X.Y.ZrcN` (Python) first, and opening the follow-up back to the `-dev`
-version afterwards.
+them either: the published version comes from the tree, so the tagged
+commit has to carry `X.Y.Z-rcN` (Cargo) / `X.Y.ZrcN` (Python). Cut one
+the way a beta is cut -- a throwaway branch off `release/vX.Y.Z`,
+`make set-version VERSION=X.Y.Z-rcN` with the lockfiles regenerated, the
+tag, and the branch discarded unmerged. The release branch itself stays
+at `X.Y.Z` throughout, so nothing has to be bumped back. The procedure
+is in [`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md)
+under "Pre-release snapshots".
 
-An rc tag runs the full pipeline through `release:crates` and
-`release:pypi` -- both share the `.on-release-tag` rule, so rc
-artefacts publish the same as any other tag -- but `release:notes`
-carries its own, narrower rule and does not fire on a tag matching
-`-rc`. An rc tag publishes crates and wheels with no GitLab Release
-page. This mirrors `cliff.toml`'s `tag_pattern`, which does not treat
-an rc tag as a release boundary either: the rc's commits fold into the
-following non-rc release's notes instead of getting a page of their
-own that the real release would then have to absorb a second time.
+A prerelease tag (`-rcN` or `-betaN`) runs the full pipeline through
+`release:crates` and `release:pypi` -- both share the `.on-release-tag`
+rule, so its artefacts publish the same as any other tag -- but
+`release:notes` and `docs:publish` match `cliff.toml`'s `tag_pattern`
+instead, three numeric fields and nothing else. A prerelease publishes
+crates and wheels with no GitLab Release page and no documentation.
+`tag_pattern` does not treat a prerelease as a release boundary either:
+its commits fold into the following release's notes instead of getting
+a page of their own that the real release would then have to absorb a
+second time.
 
 ---
 
@@ -268,8 +375,8 @@ The tag push triggers a fully-automatic pipeline in stage `release`:
 1. **`release:validate`** -- the same job that ran on the release MR's
    own pipeline, using the same setup `release:pypi` uses. `make -k
    check-release` checks every version site against `$CI_COMMIT_TAG`,
-   dry-runs all three crates, and builds, `twine check`s and
-   smoke-installs all five Python distributions against the tagged
+   dry-runs both crates, and builds, `twine check`s and
+   smoke-installs the `xquad` distribution against the tagged
    commit. The version check is the one part that does nothing on the
    MR pipeline, where there is no tag to compare against, so the tag
    pipeline is the first run that exercises it.
@@ -279,25 +386,27 @@ The tag push triggers a fully-automatic pipeline in stage `release`:
    fails there instead of mid-release. Its last step is a HEAD request
    against `RELEASE_CLI_URL`, the same pinned URL `release:notes`
    fetches `release-cli` from below -- see that job's entry for why.
-2. **`release:crates`** -- `cargo publish` for `xqvm` → `xqasm` →
-   `xqcli`, in topological order. Fires automatically once
+2. **`release:crates`** -- `cargo publish` for `xqvm` → `xqasm`,
+   in topological order. Fires automatically once
    `release:validate` passes.
 3. **`release:pypi`** -- `maturin build` + `twine upload` (OIDC) for
-   `xqffi`, then `uv build` + `twine upload` for `xqvm_py` / `xqcp` /
-   `xqsa` / `xquad`. Fires automatically once `release:crates` passes
+   `xquad`. Fires automatically once `release:crates` passes
    (`needs:` enforces ordering so PyPI cannot run before crates.io).
 4. **`release:notes`** -- git-cliff renders the GitLab Release page
    from the conventional-commit history, scoped to the range between
-   this tag and its nearest non-rc predecessor, so the page carries
+   this tag and its nearest release predecessor, so the page carries
    exactly this release's own section rather than every release
-   reachable from history. Skipped entirely on an rc tag (see "Release
-   candidates" above). Runs after `release:pypi` so the announcement
+   reachable from history. Skipped entirely on a prerelease tag (see
+   "Release candidates" above). Runs after `release:pypi` so the announcement
    page goes live only once all artefacts are on the registries. It
    fetches `release-cli` from the same `RELEASE_CLI_URL` that
    `release:validate` probes on every pipeline, so a 404 or an
    unreachable registry now surfaces on a merge request instead of
    here, last in the tag-only publish chain. It is also the last job,
    so artefacts are already live and a re-run is safe.
+5. **`docs:publish`** -- publishes the book this tag carries, on a
+   release tag only. `main` is a working branch, so the published book
+   always describes the latest release.
 
 Watch the pipeline. If `release:pypi` fails, rerun only that job:
 `twine upload --skip-existing` makes a re-run a no-op for anything
@@ -312,11 +421,10 @@ and rerun the pipeline.
 
 ## Post-flight
 
-1. **Verify on the registries.** All four crates (xqvm, xqasm, xqcli,
+1. **Verify on the registries.** All three crates (xqvm, xqasm,
    and -- eventually, once we publish it -- xqffi's cdylib) should show
-   `vX.Y.Z` within a minute of pipeline completion; all five Python
-   distributions (`xqffi`, `xqvm_py`, `xqcp`, `xqsa`, `xquad`) on
-   PyPI within seconds.
+   `vX.Y.Z` within a minute of pipeline completion; the `xquad`
+   distribution on PyPI within seconds.
 2. **Smoke-test the install.** In a fresh venv on your workstation:
 
    ```sh
@@ -326,6 +434,10 @@ and rerun the pipeline.
    python -c "import xquad; from xquad import vm, asm; v = vm.VM(); print('ok')"
    ```
 
+   On a Mac, run it in a shell with no Rust on `PATH`: pip should
+   install the macOS wheel, and a fallback to the sdist fails there
+   instead of quietly compiling.
+
 3. **Yank superseded broken releases.** If this release exists to
    replace an unusable one -- v0.3.1's Python wheels carried no
    importable package directory (QUI-1020) -- yank the old version once
@@ -334,8 +446,8 @@ and rerun the pipeline.
    <crate>` for crates.io. A yank keeps a resolver from selecting the
    broken version for a fresh install. It does **not** move anyone who
    already installed it, and it does not affect an existing environment
-   that already satisfies a requirement -- the exact peer pins in each
-   `pyproject.toml` are what force those forward.
+   that already satisfies a requirement -- `pip install -U xquad` is
+   what moves those forward.
 4. **Notify the pallet team** if this was a major bump they're
    blocked on.
 
@@ -360,22 +472,36 @@ and rerun the pipeline.
   minted only for `release:pypi`, the one job carrying `environment:
   release`, which is itself restricted to protected `v*` tags. Check
   that `CARGO_REGISTRY_TOKEN` has `Protected: yes`, that the tag
-  matches the protected `v*` pattern, and that each PyPI project's
-  Trusted Publisher lists `env = release`.
+  matches the protected `v*` pattern, and that the `xquad` PyPI
+  project's Trusted Publisher lists `env = release`.
+- **`release:crates` and `release:pypi` never start on the tag:** both
+  wait on `release:macos-wheels`, which needs a runner from the
+  `[macos, arm64]` pool. A pending job there means no Mac in the pool is
+  online; nothing has been published to either registry. GitLab fails a
+  job that stays pending with no runner, and CI retries it twice. If it
+  has failed by the time a Mac is back, retry `release:macos-wheels` by
+  hand and the chain continues.
+- **`release:macos-wheels` fails on the tag with `Rosetta is not
+  installed`:** the runner that took the job cannot run the x86_64
+  wheel, and a tag does not publish a wheel it has not checked. Retry
+  the job so another Mac takes it, or install Rosetta on that runner
+  (`softwareupdate --install-rosetta`).
+- **`release:pypi` fails before uploading with `expected one xquad wheel
+  tagged ...`:** `dist/` was not exactly the sdist and the four release
+  wheels, so nothing was uploaded. A missing macOS tag usually means
+  `release:macos-wheels`' artifact did not arrive: retry that job, then
+  `release:pypi`.
 
 ## What this pipeline does *not* do yet
 
-- **macOS and Windows prebuilt wheels.** `pip install xquad` ships
-  prebuilt abi3 wheels for linux-x86_64 and linux-aarch64 (CPython
-  >= 3.13). macOS and Windows users can still install from PyPI --
+- **Windows prebuilt wheels.** `pip install xquad` ships prebuilt
+  abi3 wheels (CPython >= 3.13) for Linux x86_64 and aarch64 and for
+  macOS arm64 and x86_64. Windows users can still install from PyPI --
   pip falls back to the published sdist and builds `xqffi` from
-  source, which requires a Rust toolchain (rustc >= 1.85). Native
-  macOS/Windows wheels would eliminate that requirement but need
-  platform-specific CI runners.
-- **Automated version bumps.** No `cargo-release` / `hatch version`
-  integration yet; versions are edited by hand per the step above.
-  `make check-version-sites` verifies the result but does not produce
-  it, so a bump is still as many edits as there are sites.
+  source, which requires a Rust toolchain (rustc >= 1.85).
+- **Automated version selection.** `make set-version` writes every site,
+  but which version comes next, and regenerating the three lockfiles
+  after it, are still by hand.
 - **Signed tags + signed artefacts.** Tags are expected to be git-
   signed (`git tag -s`); crates.io / PyPI artefact signing (sigstore
   cosign, PEP 740) is not wired. Tracked separately.

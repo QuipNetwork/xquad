@@ -1,0 +1,13 @@
+[[allow]]
+ecosystem = "cargo"
+name      = "serde_json"
+version   = "1.0.157"
+commit    = "fb0e0849a5f39efdf2847519d762fd130ec9f290"
+reason    = "1.0.157 is the lowest serde_json that fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650"
+
+[[allow]]
+ecosystem = "cargo"
+name      = "pin-project-lite"
+version   = "0.2.19"
+commit    = "84b4841c36fc562b54b8c4be8f31d741cf20dc83"
+reason    = "pin-project-lite 0.2.7 through 0.2.18 are yanked"

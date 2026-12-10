@@ -18,27 +18,32 @@
 //! Execution cost units and the functions that count them.
 //!
 //! The VM meters execution in *steps*. A step is not an instruction: it is a
-//! unit of work, calibrated so that one step is one `NOP` dispatch and no
-//! step is cheaper than the operation it is charged for. Every instruction
-//! pays [`BASE_STEPS`](crate::metering::BASE_STEPS) before dispatch; the opcodes whose work scales with
-//! data the program controls -- evaluating a model, expanding a constraint,
-//! copying a register -- charge the extra units counted here before they do
-//! that work.
+//! unit of work, and no operation is charged fewer steps than it costs. The
+//! older constants are ratios to one `NOP` dispatch; the lookup and indexed
+//! write constants, and `MODEL_QUAD_TERM_STEPS`, are calibrated against the
+//! runtime's per-step price, about nine `NOP`s. In that unit the older ones
+//! are expected to overcharge; only `GRID_CELL_STEPS` was re-measured
+//! (`spec/xqvm/METERING.md`, "What a Step Is"). Every
+//! instruction pays [`BASE_STEPS`](crate::metering::BASE_STEPS) before
+//! dispatch; the opcodes whose work scales with data the program controls --
+//! evaluating a model, expanding a constraint, copying a register -- charge
+//! the extra units counted here before they do that work.
 //!
 //! Without this, a single `ENERGY` over a model the program built itself
 //! costs one step and an embedder pricing `WeightPerStep * steps` underprices
 //! it without bound.
 //!
-//! The constants are consensus-visible: `xqvm_py/metering.py` mirrors them
-//! value for value, `scripts/check-metering-parity.py` enforces it, and
-//! `spec/xqvm/METERING.md` specifies them normatively. Changing one is a
-//! breaking change to observable behaviour.
+//! The constants are consensus-visible: `spec/xqvm/METERING.md` specifies
+//! them normatively, and `tests/metering_spec.rs` checks them against its
+//! constants table. Changing one is a breaking change to observable
+//! behaviour.
 
 use crate::RegVal;
 
 /// Cost of dispatching one instruction, charged before every dispatch.
 ///
-/// This is the unit: one `NOP` dispatch. The nanosecond figure it was
+/// The older constants are ratios to one `NOP` dispatch; the newer ones are
+/// priced against the runtime's per-step price. The nanosecond figure it was
 /// calibrated from is recorded in `spec/xqvm/METERING.md`, which is the
 /// single place that measurement table lives.
 pub const BASE_STEPS: u64 = 1;
@@ -63,8 +68,77 @@ pub const MODEL_TERM_STEPS: u64 = 1;
 /// allocation bound and not a work-per-step bound. Calibrated against the
 /// model surface -- a sparse-map lookup -- rather than the sample surface's
 /// vec index, so the constant is not cheaper than the dearer of the two
-/// surfaces it prices.
+/// surfaces it prices. A scan of a model pays at least
+/// [`MODEL_LOOKUP_STEPS`], the price of a lone descent.
 pub const GRID_CELL_STEPS: u64 = 3;
+
+/// Extra cost of one model linear-coefficient read: `GETLINE` on a model, a
+/// sparse-map lookup. A single lookup is priced as the worst a program can make
+/// it -- a dependent chain, each read's result the next read's index, over a
+/// model just under the validator's 1 MiB calibration budget -- which no
+/// prefetch or overlap can hide. Calibrated from that benchmark on the
+/// reference machine (the validator's `execute_model_getline_chain`,
+/// `quip-validator@0cc95c2`): the link's measured cost less its program load
+/// (one instruction at the embedder's per-byte price), 99.2 ns, with 25%
+/// headroom at the per-step price (29.50 ns),
+/// `ceil(1.25 * 99,175 ps / 29,504 ps) = 5` steps with the base step,
+/// raised to 6 by the cache margin below. A grid scan's cells
+/// (`GRID_CELL_STEPS`) are independent, so the CPU overlaps their misses; a
+/// one-cell scan has nothing to overlap with, so a scan of a model is charged
+/// at least this constant.
+///
+/// The cache margin, for validators whose L3 or memory is slower than the
+/// reference machine's: a one-line read of a vec or a sample's assignment
+/// charges at least 2 steps in all (`VEC_LOOKUP_STEPS` at least 1), and a
+/// descent of a model's `BTreeMap` (`GETLINE`, `GETQUAD` on a model) charges
+/// one step above the rule. A model's tree at that budget is about 0.7 MiB,
+/// past even the reference machine's 512 KiB L2, so its four to six dependent
+/// cache lines a lookup already come from L3 or memory there, and a validator
+/// whose L3 or memory is slower pays more for each; at the rule alone `GETLINE`
+/// would keep only 48 ns of headroom.
+///
+/// Literals, so `tests/metering_spec.rs` reads them against the spec table.
+pub const MODEL_LOOKUP_STEPS: u64 = 5;
+
+/// Extra cost of one model quadratic-coefficient read: `GETQUAD`, a lookup
+/// keyed by a pair. Calibrated as `MODEL_LOOKUP_STEPS` (the validator's
+/// `execute_model_getquad_chain`, `quip-validator@0cc95c2`: 115.5 ns a lookup
+/// after its `PUSH` and program load):
+/// `ceil(1.25 * 115,530 ps / 29,504 ps) = 5` steps with the base step by the
+/// rule, 6 in all for two reasons: the cache margin's step above the rule for a
+/// model descent (see `MODEL_LOOKUP_STEPS`), and a thin margin -- the rule's
+/// 4.895 sits 2% inside 5, and the bench under-represents the lookup: its
+/// `PUSH` is credited at a bare step, its keys resolve on their first
+/// component, and its model holds 16,379 pairs of the 21,845 the budget allows.
+pub const MODEL_QUAD_LOOKUP_STEPS: u64 = 5;
+
+/// Extra cost of one indexed read of a vec: `VECGET` on a `vec<int>`, and
+/// `GETLINE` on a sample's assignment. Calibrated as `MODEL_LOOKUP_STEPS` (the
+/// validator's `execute_vecget_chain` and `execute_sample_getline_chain`,
+/// `quip-validator@0cc95c2`: 21.5 and 21.8 ns a read):
+/// `ceil(1.25 * 21,849 ps / 29,504 ps) = 1` step with the base step, raised to
+/// 2 by the one-step minimum.
+pub const VEC_LOOKUP_STEPS: u64 = 1;
+
+/// Extra cost of one indexed write into a vec: `VECSET` on a `vec<int>`, and
+/// `SETLINE` or `ADDLINE` on a sample's assignment. Calibrated from
+/// writes at independent scattered indices over a structure just under the
+/// validator's 1 MiB calibration budget (the validator's
+/// `execute_vecset_scattered`, `execute_sample_setline_scattered` and
+/// `execute_sample_addline_scattered`, `quip-validator@0cc95c2`: 37.8, 44.8 and
+/// 51.3 ns a write after the link's two `PUSH`es and program load), priced at
+/// the dearest, `ADDLINE`'s: `ceil(1.25 * 51,325 ps / 29,504 ps) = 3` steps
+/// with the base step.
+pub const VEC_WRITE_STEPS: u64 = 2;
+
+/// Cost of one quadratic term in `ENERGY`, which reads the sample at both of
+/// the term's variables. Calibrated from `ENERGY` over a model of only
+/// quadratic terms whose reads scatter across a sample at the validator's 1 MiB
+/// calibration budget (the validator's `execute_energy_scattered` and
+/// `execute_energy_sparse`, `quip-validator@0cc95c2`: 14.5 and 14.1 ns a term):
+/// `ceil(1.25 * 14,524 ps / 29,504 ps) = 1` step, as a linear term
+/// (`MODEL_TERM_STEPS`).
+pub const MODEL_QUAD_TERM_STEPS: u64 = 1;
 
 /// Cost of writing one element of a sample buffer.
 pub const SAMPLE_COPY_STEPS: u64 = 1;
@@ -86,13 +160,19 @@ pub fn equality_expansion_steps(n: u64) -> u64 {
     n.saturating_add(pairs).saturating_mul(COEFF_WRITE_STEPS)
 }
 
-/// Cost of evaluating a model with `terms` nonzero coefficients against a
-/// sample of `sample_len` values, including the copy of the sample.
+/// Cost of evaluating a model with `linear` nonzero linear and `quadratic`
+/// nonzero quadratic coefficients against a sample of `sample_len` values.
+///
+/// The charge has two parts: a step per sample element and a step per term
+/// accumulated. Only the second is work: `ENERGY` reads the sample at each
+/// term's variables, not at every element, so the per-element part is a
+/// conservative charge. Every multiplication and addition saturates.
 #[must_use]
-pub fn model_eval_steps(sample_len: u64, terms: u64) -> u64 {
+pub fn model_eval_steps(sample_len: u64, linear: u64, quadratic: u64) -> u64 {
     sample_len
         .saturating_mul(SAMPLE_COPY_STEPS)
-        .saturating_add(terms.saturating_mul(MODEL_TERM_STEPS))
+        .saturating_add(linear.saturating_mul(MODEL_TERM_STEPS))
+        .saturating_add(quadratic.saturating_mul(MODEL_QUAD_TERM_STEPS))
 }
 
 /// Cost of copying a register value.
@@ -105,8 +185,7 @@ pub fn model_eval_steps(sample_len: u64, terms: u64) -> u64 {
 /// as the sum of this function over the elements. The fold below inlines the
 /// [`RegVal::Model`] arm instead, which is equivalent here because
 /// [`RegVal::VecXqmx`] holds `XqmxModel` values and so cannot contain a
-/// sample. An implementation whose vec elements can be samples must recurse,
-/// as `xqvm_py/metering.py` does.
+/// sample. An implementation whose vec elements can be samples must recurse.
 #[must_use]
 pub fn value_copy_steps(value: &RegVal) -> u64 {
     match value {
@@ -156,8 +235,8 @@ mod tests {
     #[test]
     fn model_eval_charges_the_copy_and_every_term() {
         assert_eq!(
-            model_eval_steps(8, 3),
-            8 * SAMPLE_COPY_STEPS + 3 * MODEL_TERM_STEPS
+            model_eval_steps(8, 3, 2),
+            8 * SAMPLE_COPY_STEPS + 3 * MODEL_TERM_STEPS + 2 * MODEL_QUAD_TERM_STEPS
         );
     }
 

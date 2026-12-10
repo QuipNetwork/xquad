@@ -14,8 +14,8 @@ for anyone who does not have one.
 The **XQuad Toolchain** is a hardware-agnostic quantum VM and SDK: a problem is
 expressed once in XQVM bytecode and executed on any supported quantum backend
 (annealers, gate-based chips, etc.). Think LLVM for quantum computing. The codebase
-is dual-language: a Rust core (VM, assembler, bytecode, CLI) with Python interfaces
-(reference VM, constraint programming DSL, solver adapters, FFI bindings).
+is dual-language: a Rust core (VM, assembler, bytecode) with Python interfaces
+(constraint programming DSL, solver adapters, FFI bindings, the `xquad` CLI).
 
 You are a senior engineer with deep expertise in Rust 2024 edition and Python 3.13+,
 specializing in compiler engineering, systems programming, and high-performance
@@ -27,16 +27,15 @@ cross-language correctness.
 ```sh
 # Full suite (what CI runs)
 make all              # fmt + lint + test (Rust + Python)
-make xquad            # bootstrap local dev: Python venv + install xquad CLI
+make xquad            # bootstrap local dev: Python venv, including the xquad CLI
 make install-hooks    # point git at .githooks/ pre-commit hook
 
 # Preflight (run locally exactly what CI enforces; N/A a language you didn't touch)
-make preflight         # preflight-rs + preflight-py + preflight-parity + preflight-docs + preflight-policy
-make preflight-rs      # fmt, taplo, clippy, rustdoc, deny, unit/integration/doc tests
-make preflight-py      # taplo, ruff format + lint, pytest, uv.lock freshness
-make preflight-parity  # opcode parity, conformance, example smoke
-make preflight-docs    # generated-doc freshness + docs drift + README length + prose (needs vale)
-make preflight-release # crate packaging dry-run + five Python dists (needs maturin/twine/uv; not in `preflight`)
+make preflight         # preflight-rs + preflight-py + preflight-docs + preflight-policy
+make preflight-rs      # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
+make preflight-py      # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
+make preflight-docs    # generated-doc freshness + docs drift + README length + prose (fetches the pinned vale)
+make preflight-release # crate packaging dry-run + the xquad Python dist (needs maturin/twine/uv/zig; not in `preflight`)
 
 # Rust
 make fmt              # cargo fmt + taplo fmt + ruff format
@@ -44,9 +43,10 @@ make lint             # lint-clippy + lint-doc + lint-deny-rs + lint-py + fmt-ch
 make lint-clippy      # cargo clippy --workspace --all-targets --all-features -- -D warnings
 make lint-doc         # RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 make lint-deny-rs     # cargo deny check
+make lint-deny-fixture # cargo deny over fixtures/pallet-xqvm, with its own deny.toml
 make test             # test-unit-rs + test-integ-rs + test-doc + test-py
 make test-unit-rs     # cargo nextest run --workspace --all-features --lib
-make test-integ-rs    # cargo nextest run --workspace --exclude xquad-conformance --all-features --test '*'
+make test-integ-rs    # cargo nextest run --workspace --all-features --test '*' (includes the vectors)
 make test-doc         # cargo test --doc --workspace --all-features
 make test-miri        # cargo +nightly miri test --workspace --all-features
 make deps             # install rustup components + pinned cargo tools
@@ -57,20 +57,24 @@ cargo nextest run --workspace -E 'test(my_test_name)'
 cargo test --workspace my_test_name
 
 # Python
-make deps-py          # uv sync + maturin develop (editable installs)
+make deps-py          # uv sync: the root xquad project editable, xqffi's .so built from current Rust
 make fmt-py           # ruff format across all Python packages
 make fmt-check-py     # ruff format --check
 make lint-py          # ruff check across all Python packages
-make test-py          # pytest xqvm_py/tests xqcp/tests xqsa/tests xquad/tests
+make test-py          # pytest xqcp/tests xqsa/tests xquad/tests scripts/tests
 make check-uv-lock     # uv lock --check -- fails if uv.lock is stale against pyproject.toml
+make regen-uv-lock     # uv lock with the pinned UV_VERSION; never a plain `uv lock`
 make check-xqffi-fresh # uv sync --extra dwave + import xquad -- asserts the xqffi cdylib is
                        # fresh; mutates .venv/, re-run `make deps-py` afterwards
-make repl             # Python REPL with xqffi + workspace packages
+make check-stubs      # mypy stubtest + fault docstrings -- the xqffi .pyi stubs match the built module
+make repl             # Python REPL with xqffi, xqcp, xqsa and xquad importable
 
-# Cross-language
-make opcode-parity    # opcode-parity-rs + opcode-parity-py
-make conformance      # conformance-rs + conformance-py
-make example-smoke    # run examples on both interpreters, check valid == 1
+# Conformance and examples
+make test-rust        # test-unit-rs + test-integ-rs + test-doc + conformance-coverage (CI test:rust)
+make test-python      # test-py + example-smoke (CI test:python)
+make conformance      # the specification vectors: cargo test -p xqvm --test vectors
+make conformance-coverage # report which opcodes the vectors reach
+make example-smoke    # run every example on the XQVM, check valid == 1
 
 # Documentation
 make build-docs            # mdbook build
@@ -79,15 +83,21 @@ make check-docs-generated  # assert generated docs match regenerated output
 make check-docs-drift      # guard book prose, SUMMARY.md coverage, and page links
 make check-docs-mermaid    # assert book diagrams rendered (needs make build-docs first)
 make check-docs-readme     # guard published package READMEs against the 100-line limit
-make check-docs-prose      # Vale over the handwritten book pages. Needs vale on PATH:
-                           # `brew install vale`; pinned by VALE_VERSION in the Makefile
+make check-docs-prose      # Vale over the handwritten book pages, at VALE_VERSION in the
+                           # Makefile: a vale on PATH at that version, else the release
+                           # fetched once into ~/.cache/xquad/vale/<version>/
 make serve-docs            # mdbook serve --open
 
 # Changelog (CHANGELOG.md is gitignored; cliff.toml + git history is source of truth)
 make changelog                              # generate CHANGELOG.md (preview unreleased)
 make changelog-release VERSION=v0.2.0       # preview a tag's release notes (renders exactly one section)
 make render-changelog                       # render-only validation (lint smoke)
-make check-release-notes                    # regression guard: every non-rc release renders exactly one section
+make check-release-notes                    # regression guard: every release renders exactly one section
+
+# Versions and branches (docs/guide/gitflow-protocol.md is normative)
+make list-version-sites                     # every place a release version is written
+make set-version VERSION=0.4.1-dev          # write them all; then cargo check && make regen-uv-lock
+make check-branch-containment               # last release tag in dev, origin/main in release/* (no-op elsewhere)
 ```
 
 ## Shared Conventions
@@ -119,6 +129,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Commits must be signed off: `git commit -s` (DCO requirement from `CONTRIBUTING.md`).
 
+### Branching
+
+Two long-lived branches. [`docs/guide/gitflow-protocol.md`](docs/guide/gitflow-protocol.md) is normative for routing, releases, betas and the back-merge; do not restate it. Before 1.0:
+
+- **`main`** is the non-breaking line, at the next patch's `-dev` version. Everything lands by merge request, except the version bump that reopens it after a release: the code owners push that directly, and `verify:policy` (`scripts/check-main-direct-push.sh`) fails any other direct push.
+- **`dev`** is the breaking line, at the next minor's `-dev` version. Maintainers push to it for back-merges and version bumps only. Anything authored goes through a merge request, because a direct push skips the title check and the atomic spec-MR rule.
+
+Route every change by one question: **does it break?** Before 1.0 the minor is the breaking bump, so "is this a fix?" is the wrong question -- a non-breaking feature goes to `main` and a breaking fix goes to `dev`. A breaking change branches from `dev`, targets `dev`, and carries `!` in its merge request title and commit subjects. Everything else branches from and targets `main`. There is no `hotfix/` branch before 1.0. Branch names stay `feature/qui-<id>` on either line; the target is set on the merge request, not in the name.
+
+When opening a merge request, answer the **Compatibility** block in `.gitlab/merge_request_templates/default.md` -- GitLab auto-populates that template, and its answer decides the target branch, so it has to match the branch chosen on the form. Leaving it blank means an unrouted change. A non-breaking claim needs two or three lines naming what the change touched and why a consumer pinned to the current minor can take it without editing their code. Releases use `release.md` instead, and `release:prepare` opens that merge request from CI when a `release/vX.Y.Z` branch is pushed. An agent may fill its "Checked by CI" boxes from the jobs they name, and never ticks a box under "Checked by a person".
+
+Nothing is squashed on merge. The one exception is post-1.0 `hotfix/*` into `main`.
+
+Feature branches stay linear: update one by rebasing onto its target, never by merging the target in, and merge stacked merge requests bottom-up rather than into each other. A merge commit inside a branch reaches the line with it; `verify:policy` fails the merge request. See "Merge commits" in the git protocol.
+
 ### Conventional Commits
 
 All commit messages must follow the [Conventional Commits](https://www.conventionalcommits.org/) format:
@@ -133,7 +158,7 @@ All commit messages must follow the [Conventional Commits](https://www.conventio
 
 **Types:** `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, `security`, `deprecate`, `release`
 
-**Scope** is optional. When used, it should be the crate or package name (e.g. `xqvm`, `xqcp`, `conformance`).
+**Scope** is optional. When used, it should be the crate or package name (e.g. `xqvm`, `xqcp`, `xqasm`).
 
 **Rules:**
 - Subject line: imperative mood, lowercase start, no trailing period, max 72 characters
@@ -253,9 +278,7 @@ After modifying files, run `make fmt` to format everything, or the per-file equi
 | --- | --- | --- |
 | `xqvm` | `xqvm/` | Bytecode definitions, opcode table, instruction types, builder, codec, stream reader, VM interpreter, disassembler |
 | `xqasm` | `xqasm/` | Text assembler: pest parser -> AST -> bytecode |
-| `xqcli` | `xqcli/` | CLI binary (`xquad`): asm, dism, run, verify subcommands |
 | `xqffi` | `xqffi/` | PyO3 bindings exposing xqasm + xqvm to Python |
-| `xquad-conformance` | `conformance/` | Cross-implementation conformance harness |
 
 #### Key Patterns
 
@@ -267,7 +290,7 @@ After modifying files, run `make fmt` to format everything, or the per-file equi
 
 **Assembly pipeline** (`xqasm/`) -- `pest` grammar -> `ast::Program` -> `assembler::assemble()` -> `InstructionBuilder` -> `codec::encode`. Rich `miette` diagnostics with source spans are emitted at the assembler stage.
 
-**VM interpreter** (`xqvm/`) -- `Vm` executes a `Program` (raw instruction bytes) via an incremental `InstructionStream` reader. State: 256-slot register file (`RegVal` enum: `Int(i64)`, `VecInt(Vec<i64>)`, `VecXqmx(Vec<XqmxModel>)`, `Model(XqmxModel)`, `Sample(XqmxSample)`), an unbounded integer stack, and a loop stack of `LoopFrame` records (one per `RANGE`/`ITER`). `StepResult` drives control flow: `Continue`, `Jump(offset)`, `Halt`, `StartLoop`. Default step limit is 10,000,000 (configurable via `set_step_limit()`). A second budget bounds memory: every allocating opcode is charged bytes before it allocates, against a 1 GiB default (configurable via `set_memory_limit()`), and raises `MemoryLimitExceeded` when it cannot pay. Calldata and output slots are injected before `run()` via `set_calldata()` / `set_output_slots()`. VM errors carry `into_diagnostic(&program, source_name)` which disassembles the failing offset for miette source annotation. `clippy::result_large_err` is explicitly allowed in the asm crate because `NamedSource<Arc<str>>` on the error path is intentional.
+**VM interpreter** (`xqvm/`) -- `Vm` executes a `Program` (raw instruction bytes) through `bytecode::Cursor`, a crate-internal, label-free reader that decodes exactly as `InstructionStream` does. State: 256-slot register file (`RegVal` enum: `Int(i64)`, `VecInt(Vec<i64>)`, `VecXqmx(Vec<XqmxModel>)`, `Model(XqmxModel)`, `Sample(XqmxSample)`), an unbounded integer stack, and a loop stack of `LoopFrame` records (one per `RANGE`/`ITER`). `StepResult` drives control flow: `Continue`, `Jump(offset)`, `Halt`, `StartLoop`. Default step limit is 10,000,000 (configurable via `set_step_limit()`). A second budget bounds memory: every allocating opcode is charged bytes before it allocates, against a 1 GiB default (configurable via `set_memory_limit()`), and raises `MemoryLimitExceeded` when it cannot pay. Calldata and output slots are injected before `run()` via `set_calldata()` / `set_output_slots()`. VM errors carry `into_diagnostic(&program, source_name)` which disassembles the failing offset for miette source annotation. `clippy::result_large_err` is explicitly allowed in the asm crate because `NamedSource<Arc<str>>` on the error path is intentional.
 
 #### Instruction Set Categories (93 total)
 
@@ -277,23 +300,24 @@ Control flow, stack/register I/O, arithmetic (including `SQR`, `ABS`, `INC`, `DE
 
 ### Dependencies & Environment
 
-- **Dependencies:** manage via each package's `pyproject.toml`. The repo-root `pyproject.toml` hosts the `uv` workspace declaration and dev-tool pins (maturin, pytest, pyyaml, ruff); the xqvm_py / xqcp / xqsa / xqffi members carry their own. Never modify the dev-dep pins without explicit user approval.
-- **Virtual environment:** always use the workspace `.venv/` managed by `uv sync` / `uv run`. Never install packages globally or create ad-hoc venvs. Invoke scripts and tests via `uv run` so the maturin-built `xqffi` extension is picked up without a manual activation step.
-- **Setup:** `make deps-py` runs `uv sync` + `maturin develop`. Each package's editable install carries `dev-mode-dirs = [".."]`, which puts the repo root on `sys.path`. Re-run after pulls that touch Rust sources or workspace deps.
+- **Dependencies:** manage via the repo-root `pyproject.toml`, the one Python project. It is the `xquad` distribution, built by maturin: `[project]` carries the dependencies and extras of all four packages, `[tool.maturin]` what goes into the wheel, and `[dependency-groups]` the dev-tool pins (maturin, pytest, pyyaml, ruff). There is no per-package `pyproject.toml`. Never modify the dev-dep pins without explicit user approval.
+- **Virtual environment:** always use the repo's `.venv/` managed by `uv sync`. Never install packages globally or create ad-hoc venvs. Invoke scripts and tests through the `make` targets or `uv run`, which picks up the packages without a manual activation step. The project installs editable, so a Python edit anywhere (including the `xqffi` shim and `.pyi` stubs in `xqffi/`) is live with no reinstall. The root `pyproject.toml` lists the cdylib's Rust inputs as uv `cache-keys`, so any `uv sync` or `uv run` rebuilds `xqffi` after a Rust edit in `xqffi`, `xqvm` or `xqasm`; uv compares modification times, so a copy that keeps an old mtime over new content is not seen. maturin writes the compiled extension to `xqffi/xqffi.*.so` in the tree (gitignored); if it is deleted while `.venv/` stays, `uv sync` sees nothing to do and `import xqffi` fails, so `scripts/ensure-xqffi.sh` reinstalls the project when the file is missing; `make deps-py` and every target that runs its own `uv sync` call it (`uv sync --reinstall-package xquad` by hand). It cannot be a non-editable install: with `xqffi/__init__.py` at the repo root, Python run from the root imports the source tree ahead of site-packages. The make targets pass `--no-sync` to skip a second resolve after their own sync. For an extra, `uv sync --extra <name>`, then `uv run ...`; `uv run` keeps an installed extra, but a plain `uv sync`, including the one in `make deps-py` and `make test-py`, removes it again.
+- **Setup:** `make deps-py` runs `uv sync`, which builds `xqffi` through maturin with `cargo --locked` (the root `pyproject.toml`'s `config-settings-package`, keyed on `xquad`). The editable install's `.pth` puts the repo root on `sys.path`. Re-run after pulls that touch Rust sources or Python deps.
 
 ### Package Map
 
+All four ship in the one `xquad` PyPI distribution (`pip install xquad`); none is published on its own.
+
 | Package | Path | Role |
 | --- | --- | --- |
-| `xqvm_py` | `xqvm_py/` | Python reference VM implementation (conformance oracle) |
 | `xqcp` | `xqcp/` | High-level constraint programming DSL compiling to XQVM assembly |
 | `xqsa` | `xqsa/` | Solver adapters for XQMX models (dwave-samplers; pluggable solver interface) |
-| `xqffi` | `xqffi/` | PyO3 FFI bindings (maturin-built); also a Rust crate |
-| `xquad` | `xquad/` | Umbrella meta-package re-exporting xqffi, xqcp, xqsa under unified namespace |
+| `xqffi` | `xqffi/` | PyO3 FFI bindings (maturin-built); the directory is both the Rust crate and the Python package (shim, `.pyi` stubs, built `.so`) |
+| `xquad` | `xquad/` | Umbrella package aliasing xqffi, xqcp, xqsa under one namespace; the `xquad` CLI (`xquad vm` asm, dis, run, check) |
 
 ### Testing
 
-`make test-py` runs pytest across `xqvm_py/tests`, `xqcp/tests`, `xqsa/tests`, `xquad/tests`. Test paths are configured in the root `pyproject.toml` under `[tool.pytest.ini_options]`.
+`make test-py` runs pytest across `xqcp/tests`, `xqsa/tests`, `xquad/tests`, `scripts/tests`. Test paths are configured in the root `pyproject.toml` under `[tool.pytest.ini_options]`.
 
 ## Cross-Language
 
@@ -305,17 +329,17 @@ The `spec/` directory contains authoritative specifications for each toolchain c
 - `spec/xqcp/README.md` -- XQCP constraint programming DSL
 - `spec/xqsa/README.md` -- XQSA solver adapter interface
 
-Spec changes are governed by the conformance harness: any modification affecting the opcode table, control-flow rules, stack depth, type system, or HLF expansions must be mirrored in `conformance/opcodes.yaml` and validated against `xqvm_py/opcodes.py` via `scripts/check-opcode-parity.py`.
+Spec changes are governed by the conformance harness: any modification affecting the opcode table, control-flow rules, stack depth, type system, or HLF expansions must be mirrored in `xqvm/opcodes.yaml`. The `xqvm` build compares that file with the `opcodes!` table at compile time (`xqvm/src/bytecode/types/parity.rs`), so a mismatch fails the build.
 
 ### Conformance Vectors
 
-Behavioural parity between `xqvm_py` (Python reference) and the Rust `xqvm` crate is enforced by the `xquad-conformance` test suite. Vectors live in `conformance/vectors/`. New semantics require a new vector; divergence between impls fails CI with no drift-tracking middle ground.
+The specification vectors live in `xqvm/tests/vectors/` and run as the `xqvm` crate's `vectors` test target (`cargo test -p xqvm --test vectors`); `xqvm/tests/vectors/README.md` documents the format. New semantics require a new vector, written from the spec rather than from the VM's output; a mismatch fails CI with no drift-tracking middle ground.
 
 ### Atomic Spec-MR Rule
 
-Any MR that changes VM semantics must touch **all four** layers in the same MR: (1) `spec/xqvm/*.md`, (2) `xqvm/src/**/*.rs`, (3) `xqvm_py/{executor,opcodes,xqmx,state,vector,tracer,errors}.py`, (4) `conformance/vectors/**` or `conformance/opcodes.yaml`. CI enforces this via `verify:policy` (`scripts/check-atomic-spec-mr.sh`). MRs touching 0 or all 4 layers pass; partial changes (1-3 layers) fail.
+Any MR that changes VM semantics must touch **all three** layers in the same MR: (1) `spec/xqvm/*.md`, (2) `xqvm/src/**/*.rs`, (3) `xqvm/tests/vectors/**` or `xqvm/opcodes.yaml`. CI enforces this via `verify:policy` (`scripts/check-atomic-spec-mr.sh`). MRs touching 0 or all 3 layers pass; partial changes (1-2 layers) fail.
 
-For deliberately one-sided changes (e.g. aligning one impl to existing behaviour), add an `Atomic-Spec-Exempt: QUI-<id> <reason>` trailer to a commit message. It goes in the message's last paragraph at column 0, beside the sign-off, with the whole reason and the ticket on that one line; git reads trailers from the last paragraph only and truncates a wrapped reason, so the guard fails on either instead of bypassing. A `Fixes QUI-NNN` footer may share the paragraph but not the line directly below the trailer. The guard scans every commit in the MR range and bypasses when it finds at least one well-formed trailer. See `docs/guide/development-workflow.md` for the full rationale and exempt cases.
+For deliberately one-sided changes (e.g. a spec clarification of behaviour the VM already has), add an `Atomic-Spec-Exempt: QUI-<id> <reason>` trailer to a commit message. It goes in the message's last paragraph at column 0, beside the sign-off, with the whole reason and the ticket on that one line; git reads trailers from the last paragraph only and truncates a wrapped reason, so the guard fails on either instead of bypassing. A `Fixes QUI-NNN` footer may share the paragraph but not the line directly below the trailer. The guard scans every commit in the MR range and bypasses when it finds at least one well-formed trailer. See `docs/guide/development-workflow.md` for the full rationale and exempt cases.
 
 ### Opcode Addition Gate
 
@@ -325,11 +349,11 @@ There is deliberately no CI guard for this one -- it is a correctness argument a
 
 ### Rust-Python Bindings (xqffi)
 
-`xqvm_py` consumes `xqffi.asm` only -- its executor stays pure-Python so `xqvm_py` remains an independent conformance oracle. Build with `maturin develop --manifest-path xqffi/Cargo.toml` (handled by `make deps-py`).
+`uv sync` builds it through maturin (handled by `make deps-py`).
 
 ### Examples & Smoke Tests
 
-`examples/tsp/` (Travelling Salesman) and `examples/maxcut/` (Max-Cut) each consist of `.xqasm` programs driven by a Python runner (`runner.py`) that exercises both the Rust and Python interpreters via the `--interpreter` flag. These are the canonical references for how host code loads and runs `.xqasm` programs via the toolchain. `make example-smoke` runs both interpreters and checks each produces a valid solution (`valid == 1`); the check is invariant-based, not golden-file diffing.
+`examples/tsp/` (Travelling Salesman) and `examples/maxcut/` (Max-Cut) each consist of `.xqasm` programs driven by a Python runner (`runner.py`) that runs them on the Rust VM through `xquad.vm.VM`. These are the canonical references for how host code loads and runs `.xqasm` programs via the toolchain. `make example-smoke` runs every example once and checks it produces a valid solution (`valid == 1`); the check is invariant-based, not golden-file diffing.
 
 ### CI Pipeline
 
@@ -337,22 +361,22 @@ Five phases, each answering one question about the change. `verify` and
 `test` read as synonyms, so the boundary is stated explicitly rather than
 left to be inferred per job -- an unwritten boundary is exactly how the
 old `lint` stage decayed into four unrelated concerns (source formatting,
-Rust compilation, cross-implementation parity, release packaging) that
+Rust compilation, cross-language checks, release packaging) that
 happened to share a stage barrier and nothing else:
 
 - **`verify`** asks whether something matches what it is required to
-  match -- a licence against policy, one VM implementation's output
-  against the other's.
+  match -- a licence against policy, a lockfile against its manifests.
 - **`test`** asks whether something does what it should when actually
-  executed. Not a static-vs-dynamic split (`verify:parity` runs the VM);
-  it is consistency between artefacts versus correctness of one artefact.
+  executed. Not a static-vs-dynamic split (`verify:xqffi` imports the
+  built extension); it is consistency between artefacts versus
+  correctness of one artefact.
 
 | Phase | Question it answers | What it covers |
 | --- | --- | --- |
-| `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny, ruff, `uv.lock` freshness, the fresh-xqffi-cdylib check, opcode parity, Rust + Python conformance vectors, example smoke tests, atomic spec-MR guard, commit-message guard, merge-request-title guard, changelog render |
-| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests (Rust); pytest (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture |
+| `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, the fresh-xqffi-cdylib check, the xqffi type-stub check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render |
+| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
-| `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish |
+| `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
 | `release` | Is the artefact publishable, and (on a tag) published? | `release:validate` packaging checks on every pipeline including tags; crates.io + PyPI publishing and GitLab Release notes via git-cliff on a pushed tag |
 
 **Gating topology.** `verify:*` and `test:*` jobs all carry `needs: []`
@@ -379,22 +403,38 @@ on that path. The exact graph and per-edge reasoning (including why
 `hardware:*` needs are marked `optional: true`) live in
 `.gitlab/ci/setup.yml`'s "Dependency gating" section.
 
-**Path gating.** Two jobs do not run on every pipeline. `test:wasm` and
+**Path gating.** Four jobs do not run on every pipeline. `test:wasm` and
 `test:substrate` are gated on `rules: changes:`, because each builds one
 crate (`xqvm`) into one fixture and so has a narrow, writable input
 footprint, while every other job in the pipeline is a whole-workspace
 check whose verdict a change anywhere can flip. They are the two most
 expensive jobs in the pipeline and the least often relevant, so gating
-them is most of the merge-request latency available to save. Both stay
-unconditional on protected refs and on tags: the gate buys latency, not
-coverage, and a path list is a claim about a build graph that can be
-wrong -- keeping the protected refs unconditional means a wrong list
-costs a late signal on `main` rather than a shipped regression. Because
-either job can be absent, every `needs:` edge into them is
-`optional: true`; GitLab refuses to create a pipeline whose job needs an
-absent job. The path lists, the per-clause reasoning, and the per-entry
-justification live in `.gitlab/ci/test.yml`'s "Path gating" section.
-Local `make preflight-rs` runs both targets unconditionally.
+them is most of the merge-request latency available to save.
+`verify:substrate-deny` runs cargo-deny over the pallet fixture's graph,
+which needs the same polkadot-sdk download, and is gated the same way.
+`release:macos-wheels` builds the macOS wheels on the small, shared Mac
+runner pool, and runs only when the wheel build's inputs change.
+All four stay unconditional on protected refs and on tags: the gate
+buys latency, not coverage, and a path list is a claim about a build
+graph that can be wrong -- keeping the protected refs unconditional
+means a wrong list costs a late signal on `main` rather than a shipped
+regression. Because any of them can be absent, every `needs:` edge into
+them is `optional: true`; GitLab refuses to create a pipeline whose job
+needs an absent job. The two edges into `release:macos-wheels`, from
+`release:crates` and `release:pypi`, are the exception: all three run on
+every release tag, so that job is never absent where they are present. The path lists, the per-clause reasoning, and the
+per-entry justification live in `.gitlab/ci/test.yml`'s "Path gating"
+section, beside `verify:substrate-deny` in `.gitlab/ci/verify.yml`, and
+beside `release:macos-wheels` in `.gitlab/ci/release.yml`. Local
+`make preflight-rs` runs the first three targets unconditionally;
+`make check-macos-wheels` runs the fourth on an Apple Silicon Mac.
+
+**CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
+
+- **`dev` red from `check-branch-containment`** (in `verify:policy`): a release tag on `main` is not yet in `dev`. Every push pipeline on `dev` stays red until someone back-merges `main` into `dev`. Ordinary merges into `main` between releases do not trigger it. Merge requests into `dev` are not judged by it, so work continues in parallel.
+- **`main` red from `check-version-sites`** (in `release:validate`): `main` carries a release version. This follows every release merge until the direct push reopening `main` at the next patch's `-dev` version lands.
+
+A third is a gate, not a signal: a merge request from `release/*` fails `verify:policy` when the release branch does not contain `origin/main`. The fix is a back-merge of `main` into the release branch.
 
 **Naming.** A job's name prefix is its phase (`verify:rust` runs in the
 `verify` stage, `docs:build` in `docs`) -- that is the CI-side taxonomy.
@@ -416,7 +456,7 @@ Caveats:
 
 - Pre-conventional-commits history (everything before QUI-480) is filtered out by `filter_unconventional = true`; only commits on or after the QUI-480 enforcement appear in the rendered output. `make changelog` renders the whole unreleased history with no other scoping, so an empty render is the expected state until the first user-visible `feat`/`fix` lands.
 - `chore`, `style`, `test`, `ci`, `build` are **dropped silently** -- if a commit under one of those types ships a user-visible change (e.g. a security-relevant dep bump under `chore`), promote it to `feat`/`fix`/`security` before merging or it will be invisible in release notes.
-- `cliff.toml`'s `tag_pattern` scopes each release's notes to that release alone: it keeps an rc tag from ever becoming a range boundary, so an rc's commits fold into the following non-rc release's section instead of getting a page of their own. `changelog-release` (the Makefile target `release:notes` invokes) pairs this with an explicit `PREV..VERSION` range, where `PREV` is the nearest non-rc predecessor tag, rather than an unbounded `--tag`. `make check-release-notes` (`scripts/check-release-notes.sh`, run as part of `lint-policy` / `verify:policy`) is the regression guard: it renders every non-rc tag's range plus the pre-tag preview and asserts each yields exactly one `## [` heading.
+- `cliff.toml`'s `tag_pattern` scopes each release's notes to that release alone: it is three numeric fields and nothing else, so a prerelease tag (`-rcN`, `-betaN`) never becomes a range boundary and its commits fold into the following release's section instead of getting a page of their own. `changelog-release` (the Makefile target `release:notes` invokes) pairs this with an explicit `PREV..VERSION` range, where `PREV` is the nearest release predecessor tag (`git describe --exclude='*-*'`, the same pattern in glob form), rather than an unbounded `--tag`. `release:notes` and `docs:publish` match the same pattern, so a prerelease publishes to both registries with no Release page and no documentation. `make check-release-notes` (`scripts/check-release-notes.sh`, run as part of `lint-policy` / `verify:policy`) is the regression guard: it renders every release tag's range plus the pre-tag preview and asserts each yields exactly one `## [` heading. Mirror the pattern wherever a tag is classified; a denylist of prerelease spellings is what let `-beta` through before.
 - Before tagging a release, run `make changelog-release VERSION=vX.Y.Z` locally to preview what the GitLab Release page will say -- the render contains exactly one section. Bad commit subjects can be fixed on the source branch and re-merged before the tag is cut.
 
 ## Local overrides
