@@ -574,11 +574,15 @@ def _describe(source: Any) -> str:
 
 
 def _display_path(path: Path) -> str:
-    """`path` relative to the working directory when below it, else with the home directory as `~`."""
+    """`path` relative to the working directory when below it, else with the home directory as `~`.
+
+    Both short forms use forward slashes on every platform, `~/.quip/keystore.json`
+    on Windows too; a path under neither directory is shown as the platform writes it.
+    """
     with contextlib.suppress(ValueError, OSError):
-        return str(path.relative_to(Path.cwd()))
+        return path.relative_to(Path.cwd()).as_posix()
     with contextlib.suppress(ValueError, RuntimeError):
-        return str(Path("~") / path.relative_to(Path.home()))
+        return (Path("~") / path.relative_to(Path.home())).as_posix()
     return str(path)
 
 

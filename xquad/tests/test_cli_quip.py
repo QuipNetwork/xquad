@@ -74,6 +74,22 @@ def _ss58(account_id: bytes) -> str:
     return quip_cli._ss58(account_id)
 
 
+class TestDisplayPath:
+    """Short forms use forward slashes on every platform; Windows would otherwise print `~\\.quip\\...`."""
+
+    def test_below_the_working_directory_is_relative(self, quip_home) -> None:
+        _, project = quip_home
+        assert quip_cli._display_path(project / ".quip" / "keystores" / "probe.json") == ".quip/keystores/probe.json"
+
+    def test_below_home_starts_with_a_tilde(self, quip_home) -> None:
+        home, _ = quip_home
+        assert quip_cli._display_path(home / ".quip" / "keystores" / "work.json") == "~/.quip/keystores/work.json"
+
+    def test_elsewhere_is_the_path_as_the_platform_writes_it(self, quip_home, tmp_path) -> None:
+        other = tmp_path / "elsewhere" / "k.json"
+        assert quip_cli._display_path(other) == str(other)
+
+
 class TestMissingNetwork:
     def test_needs_a_network(self, chain, monkeypatch) -> None:
         create_account(level="user", seed=SEED_A)
