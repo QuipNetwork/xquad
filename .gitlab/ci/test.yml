@@ -472,8 +472,15 @@ test:windows:
                   - uv.lock
                   - pyproject.toml
           paths:
+              # `.uv-python/` is deliberately not cached, though it sits
+              # in the build directory for the reason given above. uv
+              # links `cpython-3.13-windows-x86_64-none` to the patch
+              # release it installed with a directory junction, the
+              # runner's archiver cannot read one ("Incorrect function"),
+              # and a path it cannot read fails the WHOLE entry: the
+              # first green run saved no uv cache at all. Downloading
+              # Python again takes about twenty seconds.
               - .uv-cache/
-              - .uv-python/
     script:
         - powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows
         - if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
