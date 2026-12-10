@@ -34,6 +34,7 @@ import sys
 import types
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -4652,7 +4653,10 @@ class TestSignerPrecedence:
         from xqsa.quip import SolverQuip
 
         self._configure(monkeypatch, tmp_path, ())
+        # A home named after the user, as on a real Windows profile: without it Windows does not guess at all.
+        monkeypatch.setenv("USERNAME", Path.home().name)
         monkeypatch.setenv("QUIP_KEYSTORE", "~nosuchuser_qui1610/k.json")
         with pytest.raises(RuntimeError, match="home directory"):
             SolverQuip(url="ws://fake")
         assert not (tmp_path / "~nosuchuser_qui1610").exists()
+        assert not (Path.home().parent / "nosuchuser_qui1610").exists()

@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING, Any
 
 import quip_signer
 
+from xqsa.quip.accounts import expand_user
 from xqsa.quip.codec import (
     _as_int_or_none,
     _dispatch_error_text,
@@ -170,7 +171,7 @@ def generate_keystore(path: Path | str, *, overwrite: bool = False) -> Keystore:
     Raises:
         QuipSigningError: if ``path`` already exists and ``overwrite`` is False.
     """
-    resolved = Path(path).expanduser()
+    resolved = expand_user(path)
     if resolved.exists() and not overwrite:
         raise _keystore_exists(resolved)
     try:
@@ -192,7 +193,7 @@ def load_keystore(path: Path | str) -> Keystore:
             unsupported version/scheme, or its cached identity does not match
             the seed.
     """
-    resolved = Path(path).expanduser()
+    resolved = expand_user(path)
     if not resolved.exists():
         raise QuipSigningError(f"keystore not found: {resolved}")
     _warn_if_world_readable(resolved)
@@ -233,7 +234,7 @@ def load_or_generate_keystore(path: Path | str) -> Keystore:
     Safe against concurrent first use: when two callers race to create the same
     file, exactly one seed is written and both return it.
     """
-    resolved = Path(path).expanduser()
+    resolved = expand_user(path)
     if not resolved.exists():
         try:
             return _create_keystore(resolved, overwrite=False)

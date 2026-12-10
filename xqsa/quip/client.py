@@ -28,14 +28,13 @@ import time
 import warnings
 from collections.abc import Mapping
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 from xqsa.quip import chain
 from xqsa.quip import metadata as quip_metadata
 from xqsa.quip.access import Access, AccessOpen, coerce_access
 from xqsa.quip.access import from_chain as access_from_chain
-from xqsa.quip.accounts import resolve_accounts
+from xqsa.quip.accounts import expand_user, resolve_accounts
 from xqsa.quip.chain import (  # noqa: F401 -- FEE_HEADROOM_PLANCK and the pallet names stay importable from here.
     FEE_HEADROOM_PLANCK,
     JOB_ORDERS_STORAGE,
@@ -428,7 +427,7 @@ class SolverQuip(Solver):
     @staticmethod
     def _load_default_keystore(quip_signing: Any) -> Any:
         """Load or generate :data:`DEFAULT_KEYSTORE`, warning when it is new."""
-        default_path = Path(DEFAULT_KEYSTORE).expanduser()
+        default_path = expand_user(DEFAULT_KEYSTORE)
         existed = default_path.exists()
         ks = quip_signing.load_or_generate_keystore(default_path)
         if existed:

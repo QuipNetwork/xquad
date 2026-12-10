@@ -27,11 +27,13 @@ import pytest
 
 from xqsa.quip import (
     QuipSigningError,
+    accounts,
     clear_account,
     create_account,
     resolve_accounts,
     use_account,
 )
+from xqsa.quip.accounts import expand_user
 
 pytestmark = pytest.mark.usefixtures("seed_signer")
 
@@ -70,6 +72,49 @@ def _keystore(path: Path, **fields) -> None:
     raw.update(fields)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({k: v for k, v in raw.items() if v is not None}))
+
+
+@pytest.fixture
+def guessable_home(quip_home, monkeypatch):
+    """A home directory named after the user, as a real Windows profile is (``C:\\Users\\<name>``).
+
+    Only then does ``expanduser`` on Windows guess ``~other`` to be the folder
+    beside it. The test home is otherwise not named after anyone, the guess is
+    off, and ``~other`` fails there by accident. POSIX ignores ``USERNAME``.
+    """
+    home, _ = quip_home
+    monkeypatch.setenv("USERNAME", home.name)
+    return home
+
+
+class TestExpandUser:
+    def test_home_expands(self, quip_home) -> None:
+        home, _ = quip_home
+        assert expand_user("~/.quip/keystore.json") == home / ".quip" / "keystore.json"
+        assert expand_user(Path("~")) == home
+
+    @pytest.mark.parametrize("path", ["k.json", "sub/~not-first/k.json", "sub/~"])
+    def test_other_paths_are_untouched(self, quip_home, path) -> None:
+        assert expand_user(path) == Path(path)
+
+    def test_absolute_path_is_untouched(self, quip_home, tmp_path) -> None:
+        assert expand_user(tmp_path / "~odd" / "k.json") == tmp_path / "~odd" / "k.json"
+
+    def test_unknown_user_raises_on_every_platform(self, guessable_home) -> None:
+        with pytest.raises(RuntimeError, match="home directory"):
+            expand_user("~typo_qui2643/k.json")
+
+    def test_windows_refuses_another_user_without_guessing(self, guessable_home, monkeypatch) -> None:
+        monkeypatch.setattr(accounts, "_GUESSES_USER_HOMES", True)
+        with pytest.raises(RuntimeError, match="home directory of user 'typo_qui2643'.*write the path in full"):
+            expand_user("~typo_qui2643/k.json")
+        with pytest.raises(RuntimeError, match="home directory of user 'root'"):
+            expand_user(Path("~root"))
+        assert expand_user("~/k.json") == guessable_home / "k.json"
+
+    @pytest.mark.skipif(os.name != "nt", reason="POSIX looks ~name up in the user database, not in USERNAME")
+    def test_windows_expands_the_current_users_own_name(self, guessable_home) -> None:
+        assert expand_user(f"~{guessable_home.name}/k.json") == guessable_home / "k.json"
 
 
 class TestProjectDiscovery:
@@ -542,6 +587,14 @@ class TestEdgeCases:
         env = next(source for source in resolution.sources if source.step == "QUIP_KEYSTORE")
         assert env.path is None
         assert "cannot expand" in env.problem
+
+    def test_mistyped_user_keystore_path_is_not_guessed(self, guessable_home, monkeypatch) -> None:
+        monkeypatch.setenv("QUIP_KEYSTORE", "~typo_qui2643/k.json")
+        env = next(source for source in resolve_accounts(seed=SEED_A).sources if source.step == "QUIP_KEYSTORE")
+        assert env.path is None
+        assert "cannot expand ~typo_qui2643/k.json" in env.problem
+        assert "home directory" in env.problem
+        assert not (guessable_home.parent / "typo_qui2643").exists()
 
     @pytest.mark.parametrize("level", ["project", "user"])
     def test_config_directory_refused_with_value_error(self, quip_home, level) -> None:

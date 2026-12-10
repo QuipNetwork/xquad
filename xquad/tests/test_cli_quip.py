@@ -139,7 +139,9 @@ class TestAccountList:
             "* work  user     ~/.quip/keystores/work.json  (override)"
         ]
 
-    def test_unexpandable_keystore_override_shows_as_given(self, chain) -> None:
+    def test_unexpandable_keystore_override_shows_as_given(self, chain, monkeypatch) -> None:
+        # A home named after the user, as on a real Windows profile: without it Windows does not guess at all.
+        monkeypatch.setenv("USERNAME", Path.home().name)
         result = quip("--keystore", "~nosuchuser-xq/key.json", "account", "list")
         assert result.exception is None or isinstance(result.exception, SystemExit), result.output
         assert "~nosuchuser-xq/key.json  (override)" in result.stdout

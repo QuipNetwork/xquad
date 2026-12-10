@@ -63,6 +63,12 @@ With `--keystore PATH`, the keystore list marks that file `*` with an
 `(override)` suffix, as a `-` row when it is not one of the listed
 keystores, and no step of the resolution order is marked.
 
+Paths below the working directory are shown relative to it and paths
+below the home directory with `~`, both with forward slashes on every
+platform. A keystore path may start with `~`. On Windows, `~user` for
+any user but the current one is refused, since Windows cannot look up
+another user's home directory; the row gets a `!` line.
+
 ## account show
 
 ```sh
