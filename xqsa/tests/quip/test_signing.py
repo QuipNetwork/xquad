@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import stat
 from types import SimpleNamespace
@@ -430,6 +431,7 @@ class TestKeystore:
         assert loaded.account_id == loaded.signer.account_id
         assert created.signer.account_id == loaded.signer.account_id
 
+    @pytest.mark.skipif(os.name != "posix", reason="Windows has no owner-only mode bits: stat reports 0o666")
     def test_generated_file_is_0600(self, tmp_path) -> None:
         path = tmp_path / "keystore.json"
         generate_keystore(path)
