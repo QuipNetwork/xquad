@@ -127,3 +127,16 @@ def test_quip_without_the_extra_prints_the_hint() -> None:
     assert result.returncode == 1
     assert result.stderr == "`xquad quip` needs the Quip extra: `pip install 'xquad[quip]'`\n"
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize("argv0", ["xquad.EXE", "xquad.exe", "C:\\Scripts\\xquad.EXE", "/usr/bin/xquad", "__main__.py"])
+def test_program_is_named_xquad_whatever_argv0_says(argv0: str) -> None:
+    # Windows installs the script as xquad.EXE, and click would take the program name from that.
+    code = f"import sys\nfrom xquad.cli import main\nsys.argv = [{argv0!r}, 'vm', 'run']\nmain()\n"
+    usage = _run([sys.executable, "-c", code])
+    assert usage.returncode == 2
+    assert usage.stderr.startswith("Usage: xquad vm run")
+    assert "Try 'xquad vm run --help' for help." in usage.stderr
+    assert "EXE" not in usage.stderr and "exe" not in usage.stderr
+    version = _run([sys.executable, "-c", code.replace("'vm', 'run'", "'--version'")])
+    assert version.stdout.startswith("xquad ")
