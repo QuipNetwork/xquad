@@ -398,10 +398,20 @@ class TestOrdersAndStatus:
         assert data["state"] == line.split("\t")[1].split()[0]
         assert data["leader"] == (leader if front is not None else None)
 
+    def test_status_under_a_legacy_code_page_draws_the_frame_in_ascii(self, chain) -> None:
+        # cp1252 is what redirected output gets on a Western Windows; it has no box-drawing characters.
+        result = CliRunner(charset="cp1252").invoke(main, ["quip", "status", "1"])
+        assert result.exit_code == 0, result.output
+        assert result.exception is None
+        assert result.stdout.isascii()
+        assert result.stdout.startswith("+- Job order 1 receipt ---")
+        assert result.stdout.splitlines()[-1] == "+" + "-" * 70 + "+"
+
     def test_status_prints_the_receipt(self, chain) -> None:
         result = quip("status", "1")
         assert result.exit_code == 0, result.output
         assert result.stdout.startswith("╭─ Job order 1 receipt")
+        assert result.stdout.splitlines()[-1].startswith("╰─")
         data = json.loads(quip("--json", "status", "1").stdout)
         assert data.keys() == {"summary", "status", "solvers", "settlement"}
         assert data["summary"]["state"] == "open"

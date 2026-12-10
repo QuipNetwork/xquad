@@ -22,7 +22,7 @@ from __future__ import annotations
 import textwrap
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TextIO
 
 from xqsa.quip.access import Access
 from xqsa.quip.resolution import Resolution
@@ -33,6 +33,8 @@ _INNER = WIDTH - 4  # "│ " and " │"
 _VALUE_WIDTH = _INNER - LABEL_WIDTH
 
 Row = tuple[str, str]
+
+_ASCII_FRAME = str.maketrans({**dict.fromkeys("╭╮╰╯├┤╞╡", "+"), "─": "-", "═": "=", "│": "|"})
 
 
 def box(title: str, sections: Sequence[Sequence[Row]], *, double_before: int | None = None) -> str:
@@ -52,6 +54,23 @@ def box(title: str, sections: Sequence[Sequence[Row]], *, double_before: int | N
                 lines.append(f"│ {(label if offset == 0 else ''):<{LABEL_WIDTH}}{chunk:<{_VALUE_WIDTH}} │")
     lines.append("╰" + "─" * (WIDTH - 2) + "╯")
     return "\n".join(lines)
+
+
+def for_stream(text: str, stream: TextIO) -> str:
+    """Return ``text`` as ``stream`` can encode it, drawing a :func:`box` frame in ASCII when it must.
+
+    A terminal takes the frame as it is. Output redirected on Windows is
+    encoded in a legacy code page such as cp1252, which has no box-drawing
+    characters, and writing them raises ``UnicodeEncodeError``; there the
+    frame becomes ``+``, ``-``, ``=`` and ``|``, the same width.
+    """
+    try:
+        _ = text.encode(getattr(stream, "encoding", None) or "utf-8")
+    except UnicodeEncodeError:
+        return text.translate(_ASCII_FRAME)
+    except LookupError:  # an encoding name Python does not know; leave it to the stream.
+        return text
+    return text
 
 
 def terms_rows(

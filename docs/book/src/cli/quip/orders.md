@@ -109,6 +109,10 @@ $ xquad quip --network aglais status 20
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
 
+Where standard output cannot encode the frame, as when it is redirected
+under a legacy Windows code page, the frame is drawn with `+`, `-`, `=`
+and `|` instead.
+
 `--short` prints the one line `orders` prints, for scripts:
 
 ```text

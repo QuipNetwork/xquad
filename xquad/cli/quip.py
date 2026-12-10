@@ -278,7 +278,7 @@ def status(opts: _Options, order_id: int, short: bool) -> None:
             _emit(summary)
             return
         if short or not opts.json:
-            click.echo(_short(summary) if short else str(receipt))
+            click.echo(_short(summary) if short else _framed(str(receipt)))
             return
         try:
             settlement = receipt.settlement()
@@ -571,6 +571,13 @@ def _describe(source: Any) -> str:
     if source.step == "default":
         return f"default keystore {path}"
     return source.step
+
+
+def _framed(text: str) -> str:
+    """A boxed display as standard output can encode it: ASCII frame characters under a legacy code page."""
+    from xqsa.quip import display
+
+    return display.for_stream(text, sys.stdout)
 
 
 def _display_path(path: Path) -> str:
