@@ -29,7 +29,10 @@ bundle `wss://` falls back to on a macOS Python with none), and
 native extension providing the chain's hybrid signature scheme
 (sr25519 plus FN-DSA-512), which `substrate-interface` alone cannot
 produce. `quip-signer` resolves a prebuilt wheel on Linux and builds
-from source with a local Rust toolchain on macOS and Windows. Both
+from source with a local Rust toolchain on macOS and Windows. There
+are no Windows wheels: native Windows is tested in CI and installs from
+the source distribution, which builds the Rust extensions with a local
+Rust toolchain; WSL2, which takes the Linux wheels, is recommended. Both
 guards are lazy: `import xqsa` and every other solver in this chapter
 work without the extra installed; only constructing `SolverQuip` needs
 it.
