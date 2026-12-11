@@ -849,9 +849,11 @@ check-xqffi-fresh:
 #
 # `uv run --no-sync --with mypy==...` layers mypy over the synced .venv/
 # in a separate, cached environment: stubtest needs the project's xqffi
-# importable, which `uvx` (isolated from the project) cannot give it, and
-# `--no-sync` keeps uv from swapping the build deps-py just made for a
-# cached wheel. CI runs this in verify:xqffi (.gitlab/ci/verify.yml).
+# importable, which `uvx` (isolated from the project) cannot give it.
+# `--no-sync` skips the sync `uv run` would otherwise start with: deps-py
+# has just synced the editable project, and its scripts/ensure-xqffi.sh
+# step has made sure the extension is in the tree, so a second resolve
+# has nothing to do. CI runs this in verify:xqffi (.gitlab/ci/verify.yml).
 check-stubs: deps-py
 	uv run --no-sync --with mypy==$(MYPY_VERSION) python -m mypy.stubtest xqffi
 	uv run --no-sync python scripts/check-fault-docstrings.py
@@ -881,8 +883,9 @@ conformance-coverage:
 # Open a Python REPL with the xqffi extension fresh and the
 # packages (xqcp, xqsa, xquad) importable. Depends on deps-py so the
 # .so and the project's .pth file stay current;
-# `uv run --no-sync` skips the implicit sync that would otherwise
-# revert maturin's fresh extension build to a cached wheel.
+# `uv run --no-sync` skips the implicit sync, which would only resolve
+# again the editable project deps-py has just synced; its
+# scripts/ensure-xqffi.sh step has made sure the extension is in the tree.
 repl: deps-py
 	uv run --no-sync python
 
