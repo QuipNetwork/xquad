@@ -138,10 +138,11 @@ def pick_best(
       (``leader_read`` is false);
     - none of the leader's stored vectors recomputes to the energy the
       chain ranked it at (``energy_matches_chain`` is false, and both
-      energies are logged). The chain can rank a solver by a vector it no longer stores:
-      a worse resubmission overwrites the stored answer (QUI-1408), and an
-      order's ``min_solutions`` subset can leave the best vector out
-      (QUI-1675).
+      energies are logged). This guards against a chain that ranks a solver
+      by a vector it no longer stores, as runtimes before quip-validator
+      0.4.0 did: a worse resubmission overwrote the stored answer
+      (QUI-1408), and an order's ``min_solutions`` subset could leave the
+      best vector out (QUI-1675).
 
     ``floors`` returns the order's quality floors as text, named by the
     no-answer error when any are set. It is called on that path only, so an

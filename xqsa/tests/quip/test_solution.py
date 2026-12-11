@@ -96,8 +96,9 @@ class TestPickBest:
         assert "vectors reach 0 milli, but the chain holds -4000" in caplog.text
 
     def test_mismatched_leader_yields_to_the_best_stored_vector(self, monkeypatch, caplog) -> None:
-        # The leader was ranked at -4000 but its stored vectors only reach 0
-        # (QUI-1408 or QUI-1675); 0xB stored a -4000 vector.
+        # The leader was ranked at -4000 but its stored vectors only reach 0, as
+        # a runtime before QUI-1408 and QUI-1675 could leave it; 0xB stored a
+        # -4000 vector.
         answers = [("0xA", [MID], 0), ("0xB", [HIGH, BEST], -4000)]
         receipt, job = _setup(monkeypatch, answers, front={"solver": "0xA", "energy_milli": -4000})
         with caplog.at_level(logging.WARNING, logger="xqsa.quip"):

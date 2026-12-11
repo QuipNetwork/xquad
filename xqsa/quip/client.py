@@ -1515,7 +1515,7 @@ class SolverQuip(Solver):
                 can reach; warns at or above the highest, and on a model whose
                 coefficients were rounded to milli.
             min_solutions: vectors each answer must store, 1 up to
-                ``MaxSolutions``; 1 warns. Solvers must find this many distinct
+                ``MaxSolutions``. Solvers must find this many distinct
                 solutions, counting a solution and its full flip once, so a
                 small model may go unanswered.
             min_diversity: the average share of spins, from 0 to 0.5 in

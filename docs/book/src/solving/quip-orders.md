@@ -463,17 +463,16 @@ Refusals (`QuipOrderOptionError` unless marked) and warnings:
 | Option | Refused | Warns |
 |---|---|---|
 | `max_energy` | A `bool` or a non-number (`TypeError`); not finite; too large for a float; outside `i64` once converted to milli; below the lowest energy the placed model can reach: `max_energy=-1000000.0 is below -5388, the lowest energy the placed model can reach, so no answer could meet it` | At or above the highest energy: `max_energy=1000000.0 is at or above 7576, the highest energy the placed model can reach, so it filters nothing`. On a model whose coefficients were rounded: `max_energy=-1: the model's coefficients were rounded to the chain's milli grid, and the chain applies the ceiling to the rounded model, so answers near it can land on either side` |
-| `min_solutions` | Not an int (`TypeError`); outside 1 to `MaxSolutions` (20 on `aglais`): `min_solutions=21 must be at least 1 and at most MaxSolutions (20)` | Exactly 1: `min_solutions=1: the chain stores only the first vector of each answer, but ranks the answer by its best vector` |
+| `min_solutions` | Not an int (`TypeError`); outside 1 to `MaxSolutions` (20 on `aglais`): `min_solutions=21 must be at least 1 and at most MaxSolutions (20)` | |
 | `min_diversity` | Not a number (`TypeError`); outside 0 to 0.5; not a whole number of thousandths; above what the placed spins allow: `min_diversity=0.4 is above 1/3, the most diversity 3 placed spins allow, since a vector and its full flip count as one`; positive with `min_solutions=1`: `min_diversity=0.3 needs min_solutions of at least 2 or unset; one solution has no diversity (the chain's InvalidDiversityConfig)` | |
 
 What the chain does with each floor:
 
 - The ceiling drops each submitted vector above it. A submission is
   refused (`InsufficientEnergy`) only when none of its vectors is left.
-- With `min_solutions=k`, the chain stores exactly the `k` most diverse
-  vectors of each submission. That subset can leave out a solver's best
-  vector, which is one reason `best()` can fall back (see [Reading the
-  answer](#reading-the-answer)).
+- With `min_solutions=k`, the chain stores exactly `k` vectors of each
+  submission: its best vector, then the most diverse of the rest. The
+  solver is ranked by that best vector.
 - Diversity is the average pairwise Hamming distance over the placed
   spins, in thousandths, with a vector and its full flip counted as the
   same vector. That is why `n` spins cap it at `floor(n/2)/n`: a 3-spin
@@ -689,9 +688,10 @@ the best stored vector overall, the leader first on a tie, in two cases:
   `metadata["leader_read"]` is then `False` on a `solve()` result.
 - None of the leader's stored vectors recomputes to the energy the chain
   ranked it at. `energy_matches_chain` is then `False`, and the client
-  logs both energies at `WARNING`. A worse resubmission can overwrite a
-  solver's stored answer, and `min_solutions` can store a subset without
-  the best vector, so this is not necessarily an encoding fault.
+  logs both energies at `WARNING`. This guards against a chain that no
+  longer stores the vector it ranked a solver by, so it is not
+  necessarily an encoding fault. Runtimes before quip-validator 0.4.0
+  could drop it.
 
 Under a fallback, `leader` stays `True` only when the leader's own
 vector is also the best overall. `best()` reads the chain each time, so

@@ -262,7 +262,7 @@ def _check_limits(options: _OrderOptions, limits: ChainLimits, *, stacklevel: in
         if not finite:
             raise QuipOrderOptionError("max_energy", f"max_energy={energy} must be finite")
     if options.min_solutions is not None:
-        _check_min_solutions(_require_int(options.min_solutions, "min_solutions"), limits, stacklevel=stacklevel + 1)
+        _check_min_solutions(_require_int(options.min_solutions, "min_solutions"), limits)
     if options.min_diversity is not None:
         _check_min_diversity(_require_real(options.min_diversity, "min_diversity"), options.min_solutions)
 
@@ -367,19 +367,12 @@ def _check_resolution(resolution: Any, limits: ChainLimits, block_wait: int, *, 
         )
 
 
-def _check_min_solutions(count: int, limits: ChainLimits, *, stacklevel: int) -> None:
-    """Refuse a solution floor below 1 or above ``MaxSolutions``, and warn at 1."""
+def _check_min_solutions(count: int, limits: ChainLimits) -> None:
+    """Refuse a solution floor below 1 or above ``MaxSolutions``."""
     upper = limits.max_solutions
     if count < 1 or (upper is not None and count > upper):
         bound = f" and at most MaxSolutions ({upper})" if upper is not None else ""
         raise QuipOrderOptionError("min_solutions", f"min_solutions={count} must be at least 1{bound}")
-    if count == 1:
-        warnings.warn(
-            "min_solutions=1: the chain stores only the first vector of each answer, but ranks the answer by "
-            "its best vector",
-            UserWarning,
-            stacklevel=stacklevel,
-        )
 
 
 def _check_min_diversity(diversity: float, min_solutions: int | None) -> None:

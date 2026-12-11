@@ -291,7 +291,7 @@ class TestCeilingAgainstThePlacedModel:
 class TestSolutionFloorOptions:
     """``min_solutions`` and ``min_diversity`` checks that need no placed model."""
 
-    @pytest.mark.parametrize("count", [2, 20])
+    @pytest.mark.parametrize("count", [1, 2, 20])
     def test_solutions_in_range_pass(self, count) -> None:
         assert _quiet_merge(min_solutions=count).min_solutions == count
 
@@ -300,10 +300,6 @@ class TestSolutionFloorOptions:
         with pytest.raises(QuipOrderOptionError, match=r"at least 1 and at most MaxSolutions \(20\)") as info:
             _merge(min_solutions=count)
         assert info.value.option == "min_solutions"
-
-    def test_one_solution_warns(self) -> None:
-        with pytest.warns(UserWarning, match="stores only the first vector"):
-            _merge(min_solutions=1)
 
     def test_absent_max_solutions_not_checked(self) -> None:
         assert _merge(limits=NO_LIMITS, min_solutions=500).min_solutions == 500
@@ -330,18 +326,14 @@ class TestSolutionFloorOptions:
             _merge(min_diversity=0.4005)
 
     def test_diversity_with_one_solution_refused(self) -> None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with pytest.raises(QuipOrderOptionError, match="InvalidDiversityConfig"):
-                _merge(min_solutions=1, min_diversity=0.4)
-            assert _merge(min_solutions=1, min_diversity=0).min_diversity == 0
+        with pytest.raises(QuipOrderOptionError, match="InvalidDiversityConfig"):
+            _merge(min_solutions=1, min_diversity=0.4)
+        assert _quiet_merge(min_solutions=1, min_diversity=0).min_diversity == 0
 
     def test_whole_configuration_rechecked(self) -> None:
         current = _quiet_merge(min_diversity=0.4)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with pytest.raises(QuipOrderOptionError, match="InvalidDiversityConfig"):
-                _merge(current, min_solutions=1)
+        with pytest.raises(QuipOrderOptionError, match="InvalidDiversityConfig"):
+            _merge(current, min_solutions=1)
 
 
 def _path3_model() -> XqmxModel:
