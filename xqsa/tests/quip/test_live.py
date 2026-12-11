@@ -1118,6 +1118,53 @@ class TestSelfSolved:
         paid, _block = _claim_from(solver, order_id)
         assert paid == {bytes(solver._signer.account_id): order.reward}
 
+    @pytest.mark.parametrize("min_solutions", [1, 2])
+    def test_leader_pick_reads_the_ranked_vector(self, make_solver, caplog, min_solutions) -> None:
+        """An answer with its best vector last still stores it, so the pick is the leader's, with no fallback.
+
+        QUI-1676. Before quip-validator 0.4.0 the stored subset was chosen by
+        diversity alone: with ``min_solutions=1`` the chain kept the first
+        vector and ranked the answer by one it had dropped (QUI-1675).
+        """
+        model = _asymmetric_spin_model()
+        solver = make_solver()
+        rule = AccessAllow(accounts=[_account(solver), "0x" + "00" * 32])
+        order = _place(solver, model, access=rule, min_solutions=min_solutions, deadline_blocks=30, block_wait=4)
+        order_id, job = order.order_id(), order._job
+        vectors = _ranked_vectors(job)
+        ground, low, high = vectors[0], vectors[1], vectors[-1]  # -6, -2 and +6 on this model.
+        best_milli = ising_energy_milli(job, ground)
+        assert best_milli < ising_energy_milli(job, low) < ising_energy_milli(job, high)
+        _submit_answer(solver, order_id, [high, low, ground])  # more vectors than the floor, the best one last.
+        receipt = order.wait().receipt()
+
+        (answer,) = solver._fetch_solutions(order_id)
+        stored = [[int(spin) for spin in vector] for vector in answer["solutions"]]
+        assert len(stored) == min_solutions
+        assert ground in stored
+
+        ours = _ss58(solver)
+        (entry,) = receipt.solvers()
+        assert (entry["solver"], entry["ranked_energy_milli"], entry["energy_milli"]) == (ours, best_milli, best_milli)
+        with caplog.at_level(logging.WARNING, logger="xqsa.quip"):
+            pick = pick_best(receipt, job, model)
+            best = order.best()
+            with pytest.warns(DeprecationWarning):
+                result = solver.query(order_id, model)  # the result solve() builds.
+        assert (pick.leader_read, pick.energy_matches_chain, pick.energy_milli) == (True, True, best_milli)
+        assert (pick.solution.solver, pick.solution.leader, pick.num_solutions) == (ours, True, min_solutions)
+        assert (best.solver, best.leader, best.energy_milli) == (ours, True, best_milli)
+        assert best.energy == -6
+        assert result is not None
+        metadata = result.metadata
+        assert (metadata["solver"], metadata["leader"], metadata["leader_read"]) == (ours, True, True)
+        assert (metadata["energy_matches_chain"], metadata["best_energy_milli"]) == (True, best_milli)
+        assert result.energy == -6
+        assert not [message for message in caplog.messages if "but the chain holds" in message]  # no fallback.
+
+        paid, _block = _claim_from(solver, order_id)
+        assert paid == {bytes(solver._signer.account_id): order.reward}
+
 
 class TestPayoutRules:
     def test_top_n_weighted_refused_below_runtime_119(self, make_solver) -> None:
