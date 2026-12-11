@@ -263,10 +263,11 @@ verify:python:
 # (an explicit `maturin develop` after every sync) and enforced nowhere
 # else -- nothing failed if a caller quietly ran against a stale cached
 # wheel instead. Since QUI-1824 every `uv sync` rebuilds the cdylib when a
-# Rust input listed in the root pyproject.toml's `cache-keys` changed. This
-# job does not prove that list is complete: a fresh clone rebuilds the
-# cdylib whatever the list holds (see below). It proves the rebuilt
-# cdylib satisfies the Python surface. The one path that would have
+# Rust input listed in the root pyproject.toml's `cache-keys` changed.
+# check-xqffi-fresh does not prove that list is complete: a fresh clone
+# rebuilds the cdylib whatever the list holds (see below). It proves the
+# rebuilt cdylib satisfies the Python surface; `check-cache-keys`, further
+# down, is what holds the list complete. The one path that would have
 # caught a violation sat behind `.hardware`'s protected-ref rule, so it
 # never ran on a merge request -- exactly the blind spot this ticket
 # exists to close. This job is what makes the guarantee systematic
@@ -323,6 +324,14 @@ verify:python:
 # other fails. check-stubs' own deps-py prerequisite re-syncs without the
 # dwave extra; `.venv/` is excluded from this job's cache, so the resync
 # does not carry into the next run.
+#
+# `check-cache-keys` (QUI-1842) rides here too. It compares the
+# `cache-keys` list with the files the xqffi build reads, taken from
+# cargo's dep-info and `cargo metadata`, and fails naming any the list
+# misses -- the gap a fresh clone hides from check-xqffi-fresh. It runs a
+# plain `cargo build -p xqffi` for the dep-info, and this is the job whose
+# `target/` already holds that crate's dependencies from the maturin
+# build, so the build recompiles pyo3 and xqffi and nothing else.
 verify:xqffi:
     stage: verify
     tags: [docker, amd64]
@@ -359,7 +368,7 @@ verify:xqffi:
     # one that is merely slow.
     timeout: 30m
     script:
-        - make -k check-xqffi-fresh check-stubs
+        - make -k check-xqffi-fresh check-stubs check-cache-keys
 
 # cargo-deny over the standalone pallet fixture (`make -k
 # lint-deny-fixture`). The root `cargo deny check` in verify:policy sees

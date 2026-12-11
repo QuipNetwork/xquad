@@ -108,8 +108,10 @@ strip = true
 # uv rebuilds the project only when one of its cache keys changes, and the
 # default keys are just the packaging files. List every input to the cdylib
 # so a plain `uv sync` / `uv run` rebuilds after a Rust edit in xqffi or the
-# crates it links (`cargo tree -p xqffi`), plus the readme metadata. Python
-# sources need no key: the install is editable, so an edit is live. uv
+# crates it links (`cargo tree -p xqffi`), plus the readme metadata.
+# `make check-cache-keys` fails when the build reads a workspace file no
+# entry here matches. Python sources need no key: the install is
+# editable, so an edit is live. uv
 # compares modification times, not content: a tool that restores an old
 # mtime over new content (`cp -p`, `rsync -t`) defeats it. The built
 # xqffi/xqffi.*.so is deliberately not a key: the build rewrites it, so

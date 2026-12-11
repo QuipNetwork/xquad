@@ -12,7 +12,7 @@
         lint lint-clippy lint-doc lint-deny-rs lint-deny-fixture lint-py check-uv-lock regen-uv-lock \
         fmt fmt-rs fmt-toml fmt-check fmt-check-rs fmt-check-toml fmt-py fmt-check-py \
         test test-unit-rs test-integ-rs test-doc test-miri test-py test-wasm test-substrate-fixture \
-        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs \
+        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs check-cache-keys \
         test-cuda test-qpu test-metal \
         conformance conformance-coverage \
         example-smoke \
@@ -325,7 +325,9 @@ preflight-rs: lint-rust lint-deny-rs lint-deny-fixture test-rust test-wasm test-
 # it needs only the plain deps-py sync test-python already performs, so
 # it leaves .venv/ as a local preflight expects to find it. Mypy runs in
 # an overlay environment `uv run --with` builds outside .venv/.
-preflight-py: fmt-check-toml check-uv-lock lint-python test-python check-stubs
+# check-cache-keys is here on the same terms: the plain sync, then a
+# `cargo build -p xqffi` that touches only target/.
+preflight-py: fmt-check-toml check-uv-lock lint-python test-python check-stubs check-cache-keys
 
 preflight-docs: check-docs-generated check-docs-handwritten
 
@@ -799,7 +801,8 @@ test-metal:
 # does NOT prove that list is complete. A fresh clone (every CI run) gives
 # every file a new modification time, so the sync rebuilds whatever the
 # list holds; a Rust input missing from it only bites a local checkout
-# whose sole change is that file. Same two-step shape as test-quip-sign / test-quip-e2e above
+# whose sole change is that file. check-cache-keys, below, is the check
+# that holds the list complete. Same two-step shape as test-quip-sign / test-quip-e2e above
 # and run-hardware-tests.sh: extras-bearing sync, then `--no-sync` on
 # everything after it.
 #
@@ -857,6 +860,30 @@ check-xqffi-fresh:
 check-stubs: deps-py
 	uv run --no-sync --with mypy==$(MYPY_VERSION) python -m mypy.stubtest xqffi
 	uv run --no-sync python scripts/check-fault-docstrings.py
+
+# Asserts the `cache-keys` list in the root pyproject.toml covers every
+# workspace file the xqffi build reads (QUI-1842), which check-xqffi-fresh
+# above cannot: uv decides by modification time, and in a fresh clone
+# every listed file is new. scripts/check-cache-keys.py reads the dep-info
+# file cargo writes beside the artefact (sources, build scripts and their
+# `rerun-if-changed` inputs, `include_str!` targets), adds the manifests
+# and lockfile from `cargo metadata`, and fails naming each one that no
+# `file` key matches. Its header has the detail.
+#
+# The `cargo build` is what writes the dep-info, so the list is this
+# tree's even when the sync reused uv's cached build and maturin never
+# ran. It is the dev profile, the one the sync builds, and xqffi has no
+# features for maturin to switch, so both builds read the same files.
+# They share target/debug: after a sync this recompiles pyo3 and xqffi
+# against cargo's own pyo3 configuration, a few seconds, and nothing
+# else. deps-py is a prerequisite only for the interpreter `uv run`
+# needs; the script imports nothing outside the standard library.
+#
+# CI runs this in verify:xqffi (.gitlab/ci/verify.yml), the job that has
+# already built the extension.
+check-cache-keys: deps-py
+	cargo build --locked -p xqffi
+	uv run --no-sync python scripts/check-cache-keys.py
 
 # -- Conformance ------------------------------------------------------------
 
