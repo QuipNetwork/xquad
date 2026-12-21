@@ -20,8 +20,9 @@ Two files control the shape of the book rather than its content:
   a page that exists. Continuous integration checks both directions, so
   adding a new page without adding its `SUMMARY.md` entry fails the
   build rather than producing an orphan.
-- `book.toml`, at the repository root, holds the renderer configuration:
-  the theme, the output directory, and the preprocessor list.
+- `docs/book/moved.json` says where a page went when git does not show it
+  as renamed: it was merged into another page, rewritten as it moved, or
+  removed. Its old URL then redirects to the new one.
 
 ## Pages You Should Not Edit by Hand
 
@@ -48,28 +49,14 @@ it.
 
 ## Building the Book Locally
 
-The renderer and its diagram preprocessor are pinned in
-`scripts/cargo-tools.lock` and installed by `make deps`. With those in
-place:
-
-```sh
-make build-docs   # build once into docs/book/build/
-make serve-docs   # rebuild on save and open a browser
-```
-
-`make build-docs` also asserts that every diagram in the sources actually
-rendered, which catches a preprocessor failure that would otherwise show
-up as a page of raw diagram source.
-
 The site you are reading is built by the
 [developer portal](https://gitlab.com/quip.network/developers.quip.network),
-which converts these pages with its own tooling. To see a page the way
-the portal renders it, and to run the checks continuous integration runs
-on the book:
+which converts these pages with its own tooling. Two targets run that
+build on your working tree:
 
 ```sh
-make preview-docs        # serve the portal's version, updated as you save
-make check-docs-portal   # build it and run the portal's checks
+make preview-docs        # serve the book, updated as you save
+make check-docs-portal   # build it and run the portal's checks, as CI does
 ```
 
 Both need Node 22.18 or newer and a network connection. The first run

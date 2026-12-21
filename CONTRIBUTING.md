@@ -142,7 +142,7 @@ libraries the check itself imports. All of them are consumed only within the
 Makefile. `PORTAL_COMMIT` pins the developer portal build the book is previewed
 and checked with; see [Documentation Preview](#documentation-preview).
 Cargo-installed tool versions (`taplo`, `cargo-deny`, `cargo-nextest`,
-`mdbook`, `git-cliff`, `wasm-pack`, `cargo-zigbuild`) are pinned separately in
+`git-cliff`, `wasm-pack`, `cargo-zigbuild`) are pinned separately in
 `scripts/cargo-tools.lock`, read directly by `scripts/install-cargo-tools.sh`
 and by CI's tool cache key.
 

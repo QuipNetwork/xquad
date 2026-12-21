@@ -69,16 +69,24 @@ repository rather than assuming one.
 
 The published book tracks the most recent release. Every tagged release carries
 its own copy of these pages in the repository, so an older version is a checkout
-away:
+away. Tags up to v0.7.x build the book with mdBook:
 
 ```sh
-git switch --detach v0.4.0
+git switch --detach v0.7.1
+make deps            # installs the pinned mdBook, among other tools
 make build-docs      # renders to docs/book/build/
 make serve-docs      # serves it and opens a browser
 ```
 
-`make serve-docs` rebuilds on edit, so it is also the way to preview a change
-before opening a merge request. Return with `git switch -`.
+From v0.8.0 on, one target serves the book the way the published site renders
+it. It needs Node 22.18 or newer and a network connection:
+
+```sh
+make preview-docs
+```
+
+Return with `git switch -`. To preview a change to the book instead, see
+[Building the Book Locally](contributing.md#building-the-book-locally).
 
 Tags are listed with `git tag --list 'v*' | sort -V`, and the released packages
 for each are on [crates.io](https://crates.io/crates/xqvm) and

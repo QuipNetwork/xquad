@@ -37,10 +37,8 @@ SUMMARY_PATH = REPO_ROOT / "docs" / "book" / "src" / "SUMMARY.md"
 SOURCE_SCHEMES = ("http://", "https://", "mailto:", "#")
 # Keys are the repo-relative links as written in `examples/*/README.md`, where
 # `README.md` is correct: those pages are browsed on GitLab. Values are the
-# book-relative rewrites, where a section index must be named by its directory
-# -- mdBook renames `<dir>/README.md` to `<dir>/index.html` but rewrites links
-# by swapping `.md` for `.html`, so a `README.md` target renders as a dead
-# `README.html` (QUI-1040).
+# book-relative rewrites, where a section index is named by its directory, as
+# `scripts/check-docs-drift.sh` requires of every book page (QUI-1040).
 LINK_MAP = {
     "../../README.md#gpuqpu-support": "../start/",
     "../../xqsa/README.md": "../solving/",

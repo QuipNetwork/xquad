@@ -113,8 +113,9 @@ install_one() {
     if [[ "${UPGRADE}" -eq 0 ]] && command -v "${binary}" >/dev/null 2>&1; then
         already="$(${binary} --version 2>&1 | head -1 || true)"
         # The version-match heuristic is loose on purpose — some tools
-        # print `cargo-deny 0.19.4`, others `taplo 0.10.0`, others
-        # `mdbook v0.5.2`. We just look for the version substring.
+        # print `cargo-deny 0.19.4`, others add a commit and a date, like
+        # `cargo-nextest 0.9.130 (f0feb11a1 2026-03-09)`. We just look for
+        # the version substring.
         if [[ "${already}" == *"${version}"* ]]; then
             echo "   ${binary} @ ${version} already installed"
             return
