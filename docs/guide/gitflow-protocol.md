@@ -30,7 +30,9 @@ runs in `verify:policy` and judges two kinds of branch:
   after every tag, not after every change to `main`, so `dev` goes red when a
   release ships and stays red until its back-merge lands. Non-breaking work
   merging into `main` between releases does not turn it red. Merge requests
-  into `dev` are not judged, so work continues in parallel.
+  into `dev` are not judged, so work continues in parallel. The exception is a
+  patch release that added a book page: `docs:build` then fails on those merge
+  requests until the back-merge and a new pipeline.
 - **`release/*`, as a gate.** A merge request from a release branch is judged
   on the branch's own tip, so a candidate that does not contain `main` cannot
   merge -- which is the case that would ship a release missing everything

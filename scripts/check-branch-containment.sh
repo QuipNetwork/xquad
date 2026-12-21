@@ -46,9 +46,11 @@
 #
 #   - A merge request into `dev` is not judged, because its source branch
 #     is a feature branch. Work on `dev` continues in parallel while a
-#     back-merge is outstanding; what surfaces instead is a standing red
+#     back-merge is outstanding. What surfaces instead is a standing red
 #     on `dev`'s own push pipelines until the back-merge lands. That is
-#     the intended signal, not a side effect.
+#     the intended signal, not a side effect. The exception is a release
+#     that added a book page: docs:build then fails on those merge
+#     requests as well.
 #
 # The release path is judged, and it is the half that gates. A merge
 # request from `release/vX.Y.Z` has its source branch tested, so a

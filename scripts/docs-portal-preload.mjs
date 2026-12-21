@@ -38,6 +38,9 @@
 //   XQUAD_PORTAL_CACHE  directory for answers about real releases, which do
 //                       not change: raw files at a tag, compares of two
 //                       tags. Unset, nothing is cached. The tag list never is.
+//   XQUAD_PORTAL_SERVED file to create once the working tree's SUMMARY.md has
+//                       been handed over: the proof that this book, and not
+//                       the last real release, is what got converted.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -54,7 +57,6 @@ const RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 
 const askGitLab = globalThis.fetch;
 const commits = new Map(); // release tag -> its commit, from the tag list
-let servedBook = false;
 
 let standInName;
 function standIn() {
@@ -104,10 +106,12 @@ function bookFiles() {
     return [...new Set(listed.split("\0"))].filter((file) => file && existsSync(path.join(ROOT, file)));
 }
 
-// What moved under docs/book since a release, in the shape of GitLab's
-// compare. `git diff` does not see untracked files, so a page moved with a
-// plain `mv` would look deleted; the book is staged into a throwaway index
-// first, which leaves the real one alone.
+// What moved since a release, in the shape of GitLab's compare. Like that
+// one it covers the whole repository: a page that left the book for spec/
+// is paired with its new place there, not with a similar page in the book.
+// `git diff` does not see untracked files, so a page moved with a plain
+// `mv` would look deleted; the book is staged into a throwaway index first,
+// which leaves the real one alone. Outside the book, what is committed counts.
 function changesSince(tag) {
     try {
         git(["rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`]);
@@ -119,7 +123,7 @@ function changesSince(tag) {
         const env = { GIT_INDEX_FILE: path.join(scratch, "index") };
         git(["read-tree", "HEAD"], env);
         git(["add", "--all", "--", BOOK], env);
-        const fields = git(["diff", "--cached", "-M", "--name-status", "-z", `refs/tags/${tag}`, "--", BOOK], env).split("\0");
+        const fields = git(["diff", "--cached", "-M", "--name-status", "-z", `refs/tags/${tag}`], env).split("\0");
         const diffs = [];
         while (fields.length > 1) {
             const renamed = fields.shift().startsWith("R");
@@ -144,7 +148,7 @@ function answerForStandIn(endpoint, params) {
         const file = endpoint.match(/^\/repository\/files\/([^/]+)\/raw$/)?.[1];
         if (file && bookFiles().includes(decodeURIComponent(file))) {
             const source = decodeURIComponent(file);
-            if (source === `${BOOK}/src/SUMMARY.md`) servedBook = true;
+            if (source === `${BOOK}/src/SUMMARY.md` && process.env.XQUAD_PORTAL_SERVED) writeFileSync(process.env.XQUAD_PORTAL_SERVED, "");
             return new Response(readFileSync(path.join(ROOT, source)));
         }
     }
@@ -196,14 +200,3 @@ globalThis.fetch = async function fetch(input, init) {
     if (endpoint === "/repository/compare") return cached(input, init, url, [params.get("from"), params.get("to")]);
     return askGitLab(input, init);
 };
-
-// If the sync stopped asking through the requests above, it would take the
-// last real release and every check would pass on a book nobody edited.
-if (path.basename(process.argv[1] ?? "") === "sync-xquad.mjs") {
-    process.on("exit", (code) => {
-        if (code === 0 && !servedBook) {
-            console.error("docs-portal: the sync finished without reading the working tree's SUMMARY.md, so it converted some other book.");
-            process.exitCode = 1;
-        }
-    });
-}

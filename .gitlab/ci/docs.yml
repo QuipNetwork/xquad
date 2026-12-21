@@ -84,9 +84,10 @@ docs:handwritten:
 # commit PORTAL_COMMIT in the Makefile pins. `make check-docs-portal` has
 # the portal read this checkout as if it were the newest release, runs its
 # production build, serves it, and runs its smoke, book URL and diagram
-# checks. Markup the portal cannot convert, a moved page with no redirect
-# and a diagram it has no drawing for all fail here rather than in the
-# portal's pipeline after the tag.
+# checks. Markup the portal cannot convert and a moved page with no redirect
+# fail here rather than in the portal's pipeline after the tag. So does a
+# diagram it has no drawing for, which the portal would show as plain
+# Mermaid.
 #
 # The NAME is an interface: the portal publishes a release tag only if its
 # pipeline has a successful job called exactly `docs:build`, and otherwise

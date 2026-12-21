@@ -537,9 +537,9 @@ VALE_VERSION := 3.15.1
 # check-docs-portal: the portal build this book is converted, rendered and
 # checked with. scripts/docs-portal.mjs fetches it once and caches it,
 # dependencies installed, under ${XDG_CACHE_HOME:-~/.cache}/xquad/portal/.
-# Bump it when the portal changes scripts/sync-xquad.mjs, one of the check
-# scripts that target runs, or a drawing of one of the book's diagrams.
-# Nothing else there changes the verdict on the book.
+# Bump it when the portal changes how it converts, renders or redirects the
+# book, one of the check scripts that target runs, or a drawing of one of
+# the book's diagrams.
 PORTAL_COMMIT := 959c257d0ce9a13d2f8c185ee46ef61f633202df
 
 # Pinned uv version. The single source of truth for it: .gitlab/ci/setup.yml
@@ -1054,9 +1054,8 @@ check-docs-prose:
 # Assert that book diagrams actually rendered, rather than trusting the
 # mdbook-mermaid version-skew warning's absence. Needs mdbook and a built
 # docs/book/build, so it stays out of check-docs-handwritten (alpine, no
-# mdbook) and is not a preflight-docs leaf. build-docs runs it inline, which
-# is where CI gets its coverage; this target is for re-checking a book that
-# is already built.
+# mdbook) and is not a preflight-docs leaf. build-docs runs it inline; this
+# target is for re-checking a book that is already built.
 check-docs-mermaid:
 	sh scripts/check-mermaid-render.sh
 
@@ -1089,13 +1088,14 @@ preview-docs:
 
 # Build the portal with this book, serve it, and run the portal's smoke,
 # book URL and diagram checks against it. Fails on markup the converter does
-# not support, a link or a moved page that leads nowhere, and a Mermaid
-# diagram the portal has no drawing for.
+# not support, a link between book pages or a moved page that leads nowhere,
+# and a Mermaid diagram the portal has no drawing for. One failure holds
+# back the whole book: the portal skips a release whose docs:build failed.
 #
-# Two of the portal's checks are left out. check-links.mjs probes external
-# sites, whose outages must not block a release. check-mcp.mjs fails on the
-# portal itself for now, on a compressed /mcp response; add it, with a pin
-# bump, once that is fixed.
+# Two checks that would suit this target are left out. check-links.mjs
+# probes external sites, whose outages must not block a release.
+# check-mcp.mjs fails on the portal itself for now, on a compressed /mcp
+# response; add it, with a pin bump, once that is fixed.
 #
 # The unit tests come first: they cover the preload, which decides which
 # book all of the above is about.

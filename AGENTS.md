@@ -487,12 +487,13 @@ directory that a tool finds on its own -- only a runner that keeps merge
 request jobs off that account removes; `test:windows`' comment in
 `.gitlab/ci/test.yml` and QUI-2713 carry the detail.
 
-**CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
+**CI signals.** Three reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" any of them by anything but the step it names:
 
-- **`dev` red from `check-branch-containment`** (in `verify:policy`): a release tag on `main` is not yet in `dev`. Every push pipeline on `dev` stays red until someone back-merges `main` into `dev`. Ordinary merges into `main` between releases do not trigger it. Merge requests into `dev` are not judged by it, so work continues in parallel.
+- **`dev` red from `check-branch-containment`** (in `verify:policy`): a release tag on `main` is not yet in `dev`. Every push pipeline on `dev` stays red until someone back-merges `main` into `dev`. Ordinary merges into `main` between releases do not trigger it. Merge requests into `dev` are not judged by it, so work continues in parallel, except in the next case.
+- **`docs:build` red on merge requests into `dev`, naming a page last published in a patch release**: that release added a book page and `dev` does not have it yet. Back-merge `main` into `dev`, then run a new pipeline on each merge request: it builds the merged result, so it has the page. Retrying the old job does not help. A rebase is needed only for a branch that conflicts, or to pass the check locally. On `dev` itself the job is skipped until then, behind the red `verify:policy` above. Never list the page in `docs/book/moved.json`, whatever the message suggests: that would redirect a page the back-merge is about to bring back.
 - **`main` red from `check-version-sites`** (in `release:validate`): `main` carries a release version. This follows every release merge until the direct push reopening `main` at the next patch's `-dev` version lands.
 
-A third is a gate, not a signal: a merge request from `release/*` fails `verify:policy` when the release branch does not contain `origin/main`. The fix is a back-merge of `main` into the release branch.
+One more is a gate, not a signal: a merge request from `release/*` fails `verify:policy` when the release branch does not contain `origin/main`. The fix is a back-merge of `main` into the release branch.
 
 **Naming.** A job's name prefix is its phase (`verify:rust` runs in the
 `verify` stage, `docs:build` in `docs`) -- that is the CI-side taxonomy.

@@ -429,15 +429,15 @@ The tag push triggers a fully-automatic pipeline in stage `release`:
    always describes the latest release. The developer portal serves the
    book, so the job starts the portal's pipeline by posting to
    `PORTAL_TRIGGER_URL`, and the portal converts the pages at the newest
-   release tag whose `docs:build` passed. The new book is live once that
-   pipeline finishes.
+   release tag whose `docs:build` passed. The new book is live within
+   about five minutes of that pipeline finishing.
 
    `PORTAL_TRIGGER_URL` is a project CI/CD variable, masked and
    protected: the URL of a pipeline trigger on the portal's `main`,
    token included. It has to exist before the v0.8.0 tag, the first
    release that reads it. Without it the job fails and the portal keeps
    serving the previous release's book until its next pipeline on
-   `main`.
+   `main`. Create the variable and retry the job.
 
 Watch the pipeline. If `release:pypi` fails, rerun only that job:
 `twine upload --skip-existing` makes a re-run a no-op for anything

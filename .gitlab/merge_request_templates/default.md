@@ -43,6 +43,7 @@ Run locally what CI enforces. Mark a language N/A if this MR does not touch it.
 - [ ] `make preflight-rs` passes -- fmt, taplo, clippy (with the opcode-table check), rustdoc, deny, unit/integration/doc tests and the specification vectors (or N/A)
 - [ ] `make preflight-py` passes -- taplo, uv.lock freshness, pip-audit + licenses, ruff format + lint, pytest, example smoke (or N/A)
 - [ ] `make preflight-docs` passes -- generated-doc freshness, docs drift, README length guards (if `docs/book/` or a generated doc source changed)
+- [ ] `make check-docs-portal` passes -- the book builds on the developer portal and passes its checks (if `docs/book/` changed; needs Node 22.18+ and the network)
 - [ ] `make preflight-policy` passes -- changelog render, release-notes scoping and filters, containment, branch version, atomic spec-MR and commit-message guards
 - [ ] Lockfiles (`Cargo.lock`, `uv.lock`) are regenerated and committed if a dependency or version changed
 

@@ -196,13 +196,14 @@ touches `docs/book/`.
 
 - **Diagrams need a drawing in the portal.** The portal shows a hand-made
   drawing for each Mermaid diagram, matched to the diagram's exact source.
-  Adding or editing a diagram in the book fails `make check-docs-portal` until
-  the portal has a matching drawing and `PORTAL_COMMIT` moves to a commit that
-  carries it. Try the drawing first with `PORTAL_DIR=<portal checkout>`.
-- **A moved page keeps its old URL.** The portal redirects a page renamed in
-  git by itself. A move git does not see as a rename, such as a page merged
-  into another or rewritten as it moved, goes in `docs/book/moved.json`, old
-  route to new route.
+  Adding, editing or removing a diagram, or moving the page it is on, fails
+  `make check-docs-portal` until the portal's drawings match and
+  `PORTAL_COMMIT` moves to a commit that carries them. Try the drawing first
+  with `PORTAL_DIR=<portal checkout>`.
+- **A moved page's old URL has to keep working.** The portal works out the
+  redirect for a page renamed in git. A page that git does not show as renamed,
+  because it was merged into another, rewritten as it moved, or removed, needs a
+  line in `docs/book/moved.json`, old route to new route.
 
 ## Documentation Layout
 

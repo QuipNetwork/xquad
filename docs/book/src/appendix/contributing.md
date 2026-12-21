@@ -72,9 +72,10 @@ make preview-docs        # serve the portal's version, updated as you save
 make check-docs-portal   # build it and run the portal's checks
 ```
 
-Both need Node 22.18 or newer. The first run downloads and installs the
-portal, and later runs reuse it. The portal draws each diagram by hand, so
-a new or edited diagram also needs a drawing there before
+Both need Node 22.18 or newer and a network connection. The first run
+downloads and installs the portal, and later runs reuse it. The portal
+shows a hand-made drawing for each diagram, so adding, changing or removing
+one, or moving its page, also needs a change there before
 `make check-docs-portal` passes.
 
 Two more checks are worth running before you open a merge request:

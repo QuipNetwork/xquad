@@ -41,11 +41,11 @@
 //   2    setup error (portal unavailable, checkout in use)
 //   130  interrupted
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -68,10 +68,12 @@ const children = new Set();
 let interrupted = false;
 
 // Each child leads its own process group, because npm and next start more
-// processes and stopping one means stopping all of them.
-function start(command, args, options) {
+// processes and stopping one means stopping all of them. `stopSignal` is
+// what stop() asks with.
+function start(command, args, { stopSignal = "SIGTERM", ...options }) {
     const child = spawn(command, args, { stdio: ["ignore", "inherit", "inherit"], detached: true, ...options });
     children.add(child);
+    child.stopSignal = stopSignal;
     child.closed = new Promise((resolve) => {
         child.on("error", (error) => {
             console.error(`docs-portal: could not run ${command}: ${error.message}`);
@@ -101,7 +103,7 @@ async function stop(child) {
             // Already gone.
         }
     };
-    signal("SIGTERM");
+    signal(child.stopSignal);
     const timer = setTimeout(signal, STOP_MS, "SIGKILL");
     await child.closed;
     clearTimeout(timer);
@@ -190,12 +192,48 @@ const baseEnv = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
 // The portal would take the release this names instead of the newest one.
 delete baseEnv.INCOMING_HOOK_BODY;
 
+// The preload creates this file when it hands over the working tree's book.
+const served = path.join(tmpdir(), `xquad-docs-served-${process.pid}`);
+process.on("exit", () => rmSync(served, { force: true }));
+
 const preload = pathToFileURL(path.join(ROOT, "scripts/docs-portal-preload.mjs")).href;
 const syncEnv = {
     ...baseEnv,
     XQUAD_PORTAL_CACHE: path.join(CACHE, "gitlab"),
+    XQUAD_PORTAL_SERVED: served,
     NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${preload}`.trim(),
 };
+
+// A page added by a patch release is missing here until main is merged
+// back, and the portal's advice for a missing page is a line in moved.json,
+// which would redirect a page that is about to return. Only a release below
+// this tree's version counts: the preload hides the others from the portal.
+// A shallow clone cannot tell what its branch contains.
+function hintAtBackMerge() {
+    const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
+    const version = readFileSync(path.join(ROOT, "xqvm/Cargo.toml"), "utf8").match(/^version\s*=\s*"(\d+\.\d+\.\d+)/m)?.[1];
+    const isEarlier = (tag) => tag.localeCompare(`v${version}`, "en", { numeric: true }) < 0;
+    const tags = git("tag", "--list", "v*", "--sort=-version:refname").stdout ?? "";
+    const last = tags.split("\n").find((tag) => /^v\d+\.\d+\.\d+$/.test(tag) && isEarlier(tag));
+    if (!last || git("rev-parse", "--is-shallow-repository").stdout.trim() !== "false") return;
+    if (git("merge-base", "--is-ancestor", `refs/tags/${last}`, "HEAD").status !== 1) return;
+    console.error(
+        `docs-portal: this branch does not contain ${last}. If the pages above are new in that release, ` +
+            "back-merge main into dev, then rebase, or in CI run a new merge request pipeline; do not list them in moved.json.",
+    );
+}
+
+// Runs a portal command that converts the book. If the portal stopped asking
+// for it through the requests the preload answers, it would take the last
+// real release, and every check would pass on a book nobody edited.
+async function convert(portal, command, args) {
+    rmSync(served, { force: true });
+    const code = await run(command, args, { cwd: portal, env: syncEnv });
+    if (code) hintAtBackMerge();
+    if (code || existsSync(served)) return code;
+    console.error("docs-portal: the portal never read the working tree's SUMMARY.md, so it converted some other book.");
+    return 1;
+}
 
 function freePort() {
     return new Promise((resolve, reject) => {
@@ -210,7 +248,7 @@ function freePort() {
 
 async function check(portal) {
     // `prebuild` runs the sync, so this fails on markup it cannot convert.
-    if (await run("npm", ["run", "build"], { cwd: portal, env: syncEnv })) fail("the portal could not build the book; the reason is above.", 1);
+    if (await convert(portal, "npm", ["run", "build"])) fail("the portal could not build the book; the reason is above.", 1);
 
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
@@ -228,7 +266,7 @@ async function check(portal) {
 
 async function preview(portal) {
     const sync = async () => {
-        const code = await run(process.execPath, ["scripts/sync-xquad.mjs"], { cwd: portal, env: syncEnv });
+        const code = await convert(portal, process.execPath, ["scripts/sync-xquad.mjs"]);
         if (code) say("the sync failed, so the preview still shows the last book that converted. Fix the page and save.");
     };
     await sync();
@@ -253,7 +291,11 @@ async function preview(portal) {
     });
 
     say("the book is under /docs/xquad at the address below. Edits to docs/book/src are picked up as you save.");
-    process.exit(await run("npm", ["run", "dev", "--", "--hostname", "localhost"], { cwd: portal, env: baseEnv }));
+    // Asked to stop, next dev first starts a telemetry process outside its
+    // group, which then never exits. Killed, it cannot, and it has nothing
+    // to save.
+    const options = { cwd: portal, env: baseEnv, stopSignal: "SIGKILL" };
+    process.exit(await run("npm", ["run", "dev", "--", "--hostname", "localhost"], options));
 }
 
 // ---------- run ----------
