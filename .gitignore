@@ -36,6 +36,12 @@ certs/
 *.crt
 *.csr
 
+### Book ###
+# Written by `make build-docs` at a tag up to v0.7.x, and left behind on
+# switching back. See the book's Stability page.
+/docs/book/mermaid.min.js
+/docs/book/mermaid-init.js
+
 ### GitLab Pages ###
 # Assembled by the `docs:publish` job (the redirect shim); also the output
 # path when replicating that job locally.

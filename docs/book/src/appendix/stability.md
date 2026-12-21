@@ -69,7 +69,7 @@ repository rather than assuming one.
 
 The published book tracks the most recent release. Every tagged release carries
 its own copy of these pages in the repository, so an older version is a checkout
-away. Tags up to v0.7.x build the book with mdBook:
+away. Tags from v0.3.2 to v0.7.x build the book with mdBook:
 
 ```sh
 git switch --detach v0.7.1
