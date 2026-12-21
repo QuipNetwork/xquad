@@ -61,6 +61,22 @@ make serve-docs   # rebuild on save and open a browser
 rendered, which catches a preprocessor failure that would otherwise show
 up as a page of raw diagram source.
 
+The site you are reading is built by the
+[developer portal](https://gitlab.com/quip.network/developers.quip.network),
+which converts these pages with its own tooling. To see a page the way
+the portal renders it, and to run the checks continuous integration runs
+on the book:
+
+```sh
+make preview-docs        # serve the portal's version, updated as you save
+make check-docs-portal   # build it and run the portal's checks
+```
+
+Both need Node 22.18 or newer. The first run downloads and installs the
+portal, and later runs reuse it. The portal draws each diagram by hand, so
+a new or edited diagram also needs a drawing there before
+`make check-docs-portal` passes.
+
 Two more checks are worth running before you open a merge request:
 
 ```sh

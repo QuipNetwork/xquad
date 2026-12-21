@@ -20,7 +20,7 @@
         build-docs regen-docs regen-docs-opcodes regen-docs-examples \
         check-docs-generated check-docs-opcodes check-docs-examples \
         check-docs-drift check-docs-mermaid check-docs-readme check-docs-prose \
-        serve-docs \
+        serve-docs preview-docs check-docs-portal \
         changelog render-changelog changelog-release release-page
 
 all: fmt lint test
@@ -532,6 +532,15 @@ CERTIFI_VERSION := 2026.10.19
 # that reports it, else the release tarball fetched and cached under
 # ${XDG_CACHE_HOME:-~/.cache}/xquad/vale/<version>/.
 VALE_VERSION := 3.15.1
+
+# Pinned developers.quip.network commit for preview-docs and
+# check-docs-portal: the portal build this book is converted, rendered and
+# checked with. scripts/docs-portal.mjs fetches it once and caches it,
+# dependencies installed, under ${XDG_CACHE_HOME:-~/.cache}/xquad/portal/.
+# Bump it when the portal changes scripts/sync-xquad.mjs, one of the check
+# scripts that target runs, or a drawing of one of the book's diagrams.
+# Nothing else there changes the verdict on the book.
+PORTAL_COMMIT := 959c257d0ce9a13d2f8c185ee46ef61f633202df
 
 # Pinned uv version. The single source of truth for it: .gitlab/ci/setup.yml
 # greps this line out of the Makefile to build the pinned installer URL
@@ -1054,6 +1063,46 @@ check-docs-mermaid:
 serve-docs:
 	mdbook-mermaid install docs/book
 	mdbook serve docs/book --open
+
+# The two targets below run the book in the working tree through the
+# developer portal's own build, at PORTAL_COMMIT. That build is what
+# publishes the book, so its converter decides what a page may contain.
+#
+# They need Node 22.18 or newer (the portal's check-diagrams.mjs imports
+# TypeScript files directly) and the network: the first run installs the
+# portal, about 1.5 GB with its build cache, and every run reads xquad's
+# release tags from gitlab.com. That keeps both out of preflight-docs; CI
+# runs check-docs-portal as docs:build.
+#
+# PORTAL_DIR=<path> uses an existing portal checkout, dependencies
+# installed, instead of the pinned one. It is for trying a portal change,
+# such as the drawing a new diagram needs, before the pin moves.
+define REQUIRE_NODE
+@node -e 'const [a, b] = process.versions.node.split("."); process.exit(a > 22 || (a == 22 && b >= 18) ? 0 : 1)' 2> /dev/null || \
+	{ echo "error: $@ needs Node 22.18 or newer, found $$(node --version 2> /dev/null || echo none)" >&2; exit 2; }
+endef
+
+# Serve the book as the portal renders it, converted again on every save.
+preview-docs:
+	$(REQUIRE_NODE)
+	PORTAL_COMMIT=$(PORTAL_COMMIT) node scripts/docs-portal.mjs preview
+
+# Build the portal with this book, serve it, and run the portal's smoke,
+# book URL and diagram checks against it. Fails on markup the converter does
+# not support, a link or a moved page that leads nowhere, and a Mermaid
+# diagram the portal has no drawing for.
+#
+# Two of the portal's checks are left out. check-links.mjs probes external
+# sites, whose outages must not block a release. check-mcp.mjs fails on the
+# portal itself for now, on a compressed /mcp response; add it, with a pin
+# bump, once that is fixed.
+#
+# The unit tests come first: they cover the preload, which decides which
+# book all of the above is about.
+check-docs-portal:
+	$(REQUIRE_NODE)
+	node --test scripts/tests/docs-portal-preload.test.mjs
+	PORTAL_COMMIT=$(PORTAL_COMMIT) node scripts/docs-portal.mjs check
 
 # -- Changelog --------------------------------------------------------------
 

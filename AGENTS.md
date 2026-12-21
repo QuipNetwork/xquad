@@ -92,6 +92,9 @@ make check-docs-prose      # Vale over the handwritten book pages, at VALE_VERSI
                            # Makefile: a vale on PATH at that version, else the release
                            # fetched once into ~/.cache/xquad/vale/<version>/
 make serve-docs            # mdbook serve --open
+make preview-docs          # serve the book as the developer portal renders it, re-synced on save
+make check-docs-portal     # build the book with the pinned portal and run its checks (CI docs:build);
+                           # both need Node 22.18+ and the network; PORTAL_DIR=<path> uses another checkout
 
 # Changelog (CHANGELOG.md is gitignored; cliff.toml + git history is source of truth)
 make changelog                              # generate CHANGELOG.md (preview unreleased)

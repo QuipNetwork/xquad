@@ -139,10 +139,12 @@ environment the documentation generator uses. `PIP_AUDIT_VERSION` pins the
 pip-audit `make lint-deny-py` runs, `PIP_AUDIT_EXCLUDE_NEWER` the date its
 dependencies resolve at, and `PACKAGING_VERSION` and `CERTIFI_VERSION` the two
 libraries the check itself imports. All of them are consumed only within the
-Makefile. Cargo-installed tool versions (`taplo`, `cargo-deny`,
-`cargo-nextest`, `mdbook`, `git-cliff`, `wasm-pack`, `cargo-zigbuild`) are
-pinned separately in `scripts/cargo-tools.lock`, read directly by
-`scripts/install-cargo-tools.sh` and by CI's tool cache key.
+Makefile. `PORTAL_COMMIT` pins the developer portal build the book is previewed
+and checked with; see [Documentation Preview](#documentation-preview).
+Cargo-installed tool versions (`taplo`, `cargo-deny`, `cargo-nextest`,
+`mdbook`, `git-cliff`, `wasm-pack`, `cargo-zigbuild`) are pinned separately in
+`scripts/cargo-tools.lock`, read directly by `scripts/install-cargo-tools.sh`
+and by CI's tool cache key.
 
 ## Development Workflow
 
@@ -175,6 +177,32 @@ For the individual leaf targets behind each `preflight-*` aggregate
 (`fmt-rs`, `lint-clippy`, `test-unit-rs`, and so on), see the
 Quick-Reference Commands in `AGENTS.md` rather than a second list here that
 can drift from it.
+
+## Documentation Preview
+
+The [developer portal](https://gitlab.com/quip.network/developers.quip.network)
+publishes the book, so its converter decides what a page may contain. Two
+targets run the book in your working tree through that build, at the commit
+`PORTAL_COMMIT` in the Makefile pins:
+
+```sh
+make preview-docs       # serve the book as the portal renders it; pages update as you save
+make check-docs-portal  # build it, serve it and run the portal's checks, as CI's docs:build does
+```
+
+Both need Node 22.18 or newer and the network, so neither is part of
+`make preflight`. Run `make check-docs-portal` before a merge request that
+touches `docs/book/`.
+
+- **Diagrams need a drawing in the portal.** The portal shows a hand-made
+  drawing for each Mermaid diagram, matched to the diagram's exact source.
+  Adding or editing a diagram in the book fails `make check-docs-portal` until
+  the portal has a matching drawing and `PORTAL_COMMIT` moves to a commit that
+  carries it. Try the drawing first with `PORTAL_DIR=<portal checkout>`.
+- **A moved page keeps its old URL.** The portal redirects a page renamed in
+  git by itself. A move git does not see as a rename, such as a page merged
+  into another or rewritten as it moved, goes in `docs/book/moved.json`, old
+  route to new route.
 
 ## Documentation Layout
 
