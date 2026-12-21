@@ -71,8 +71,19 @@ allow = [
 # it stands, so look inside the wheel when adding a package. It replaces
 # whatever PyPI reports for the version it names; at any other version the
 # check fails, so re-read the LICENSE with every bump.
+#
+# A package built from Rust links every crate its Cargo.lock compiles in,
+# and its metadata usually states only the license of its own crate. Read
+# the licenses across that graph -- the sdist's Cargo.lock against
+# crates.io, or the CycloneDX SBOM in the wheel's .dist-info/sboms/ where
+# it ships one -- whenever such a package is added or bumped, including
+# one with no entry here: pydantic-core, py-sr25519-bindings,
+# py-bip39-bindings and py-ed25519-zebra-bindings have none because their
+# graphs add nothing to their metadata, and nothing makes a bump of one of
+# them fail until someone reads its graph again.
 clarify = [
     { package = "colorama", version = "0.4.6", expression = "BSD-3-Clause", reason = "metadata: 'BSD License' classifier only; LICENSE.txt is BSD-3-Clause" },
+    { package = "cryptography", version = "51.0.1", expression = "(Apache-2.0 OR BSD-3-Clause) AND Apache-2.0", reason = "metadata: its own code under either license; the wheels statically link OpenSSL 4.1.1, Apache-2.0, named in each wheel's sboms/sbom.json (Linux, macOS and Windows checked). Its linked crates add nothing outside the allow list" },
     { package = "cupy-cuda12x", version = "14.1.1", expression = "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0 AND LicenseRef-NVIDIA-Proprietary", reason = "metadata: MIT only; the wheel also ships the CCCL (Thrust, CUB, libcu++), DLPack and Jitify headers, each with its LICENSE, and links in libcufilt from the CUDA Toolkit, which no LICENSE file mentions" },
     { package = "dimod", version = "0.12.21", expression = "Apache-2.0 AND MIT AND BSD-3-Clause AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: 'Apache 2.0' only; the bundled filereaderlp is MIT, traversal.py is partly NetworkX under BSD-3-Clause, and the Windows wheels ship msvcp140.dll" },
     { package = "dwave-optimization", version = "0.7.1", expression = "Apache-2.0 AND MIT AND BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: Apache-2.0 only; type_list.hpp is partly cpp-typelist under MIT, the wheels bundle the same OpenBLAS, libgfortran and libquadmath files as numpy 2.4.6, whose LICENSE.txt gives their licenses, and the Windows ones ship msvcp140.dll" },
@@ -81,9 +92,11 @@ clarify = [
     { package = "homebase", version = "1.0.1", expression = "Apache-2.0", reason = "metadata: free text 'Apache 2.0', no classifier; LICENSE is Apache-2.0" },
     { package = "minorminer", version = "0.2.21", expression = "Apache-2.0 AND MIT AND CC0-1.0", reason = "metadata: no license field or classifier; LICENSE is Apache-2.0, the bundled glasgow-subgraph-solver and rpack are MIT, portable-snippets is CC0-1.0" },
     { package = "numpy", version = "2.4.6", expression = "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: states numpy's own sources only; the wheel's LICENSE.txt adds the bundled OpenBLAS, LAPACK, GCC runtime and libquadmath, and the Windows wheels ship msvcp140.dll, which it does not mention" },
+    { package = "orjson", version = "3.11.9", expression = "MPL-2.0 AND (Apache-2.0 OR MIT) AND BSL-1.0", reason = "metadata: orjson's own crate only; the extension links xxhash-rust 0.8.15 unconditionally, BSL-1.0. Its other crates add nothing outside the allow list" },
     { package = "pycryptodome", version = "3.23.0", expression = "BSD-2-Clause AND Unlicense", reason = "metadata: 'BSD, Public Domain'; LICENSE.rst splits the code between BSD-2-Clause and the Unlicense text" },
     { package = "pysocks", version = "1.7.1", expression = "BSD-3-Clause", reason = "metadata: free text 'BSD', no classifier; LICENSE is BSD-3-Clause" },
     { package = "python-dateutil", version = "2.9.0.post0", expression = "Apache-2.0 AND BSD-3-Clause", reason = "metadata: 'Dual License'; LICENSE puts contributions since 2017-12-01 under Apache-2.0 and older code under BSD-3-Clause" },
+    { package = "quip-signer", version = "0.3.0", expression = "MIT-0 AND AGPL-3.0-or-later", reason = "metadata: 'MIT-0', the license of its own two crates; the extension links pqhybridsign 0.0.0-rc9 unconditionally, AGPL-3.0-or-later. Its other crates add nothing outside the allow list" },
     { package = "scipy", version = "1.17.1", expression = "BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 WITH LLVM-exception AND BSL-1.0 AND Qhull AND BSD-3-Clause-LBNL AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: the full license text plus a 'BSD License' classifier; LICENSE.txt is BSD-3-Clause, LICENSES_bundled.txt and the wheel's LICENSE.txt list the rest, except the msvcp140.dll in the Windows ARM64 wheels" },
     { package = "smoldot-light", version = "0.1.0", expression = "Apache-2.0 AND GPL-3.0-or-later WITH Classpath-exception-2.0", reason = "metadata: no license field or classifier; LICENSE is Apache-2.0, and the extension statically links the smoldot-light crate 0.19, GPL-3.0-or-later WITH Classpath-exception-2.0" },
 ]
@@ -147,6 +160,11 @@ exceptions = [
     { package = "smoldot-light", allow = [
         "GPL-3.0-or-later WITH Classpath-exception-2.0",
     ], reason = "statically linked crate; AGPL-compatible, quip extra only, not redistributed by xquad" },
+    # xxhash-rust, which orjson links to hash its key cache. BSL-1.0 is a
+    # permissive license compatible with AGPL-3.0-or-later.
+    { package = "orjson", allow = [
+        "BSL-1.0",
+    ], reason = "statically linked crate; dwave extra only, not redistributed by xquad" },
     # The CUDA runtime libraries behind the `cuda` extra. Users install
     # them themselves under NVIDIA's terms; xquad's wheel names them as
     # dependencies of an optional extra and redistributes nothing of them.
