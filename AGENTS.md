@@ -269,7 +269,7 @@ After modifying files, run `make fmt` to format everything, or the per-file equi
   - If not compatible, look for compatible alternatives in `crates.io`.
   - If there are no alternatives, write yourself a code that will fulfill the same needs.
   - Update `NOTICE` file accordingly as the library added to the project.
-  - Python dependencies follow the same rule through `make lint-deny-py` and `python-deny.toml`: a compatible license goes in its `allow` list, a package whose metadata states no SPDX license, or leaves out components its wheel bundles, gets a `clarify` entry, for the locked version, read from its LICENSE files.
+  - Python dependencies follow the same rule through `make lint-deny-py` and `python-deny.toml`: a compatible license goes in its `allow` list, a package whose metadata states no SPDX license, or leaves out components its wheel bundles (for a package built from Rust, the crates its `Cargo.lock` links in), gets a `clarify` entry, for the locked version, read from its LICENSE files and crate graph.
 
 ### Staff-Level Responsibilities
 
