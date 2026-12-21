@@ -1156,8 +1156,11 @@ impl Vm {
         Ok(())
     }
 
-    /// Charge for one copy of `bytes` worth of register value crossing the
-    /// host boundary. See [`regval_bytes`] for the measurement.
+    /// Charge for one copy of `bytes` worth of value cloned into a register
+    /// or an output slot. See [`regval_bytes`] and [`model_bytes`] for the
+    /// measurement.
+    ///
+    /// `LVAL` charges here too, for a model it clones out of a loop frame.
     ///
     /// `OUTPUT` and `INPUT` both duplicate a whole register: `OUTPUT` clones
     /// it into an output slot the host keeps after the run, `INPUT` clones a
@@ -1482,17 +1485,21 @@ impl Vm {
     fn exec_l_val(&mut self, pos: usize, reg: Register) -> Result<StepResult, Error> {
         // `LVAL` for an `Xqmx` element clones a model out of the loop frame,
         // and cloning a model clones its coefficient maps. Compute that cost
-        // in a scoped pre-pass -- reading only the term counts, not cloning
-        // anything -- so the charge lands before the actual clone below
-        // rather than after it (QUI-1056).
-        let copy_cost = {
+        // in a scoped pre-pass -- reading only the sizes, not cloning
+        // anything -- so both charges land before the actual clone below
+        // rather than after it (QUI-1056). The bytes are `model_bytes`, the
+        // one price `INPUT`, `OUTPUT` and `ITER` charge for the same copy;
+        // without it a loop body could clone a model per frame that the
+        // allocation budget never saw (QUI-2545). Bytes come before steps,
+        // per the error-precedence rule in `spec/xqvm/SPEC.md`.
+        let (copy_bytes, copy_steps) = {
             let frame = self.loop_stack.last().ok_or(Error::NoActiveLoop { pos })?;
             match &frame.kind {
-                LoopKind::Range { .. } => 0u64,
+                LoopKind::Range { .. } => (0u64, 0u64),
                 LoopKind::Iter {
                     elements, index, ..
                 } => match elements {
-                    IterElements::Int(_) => 0u64,
+                    IterElements::Int(_) => (0u64, 0u64),
                     IterElements::Xqmx(v) => {
                         let idx = *index;
                         let m = v.get(idx).ok_or(Error::IndexOutOfBounds {
@@ -1500,13 +1507,17 @@ impl Vm {
                             index: i64::try_from(idx).unwrap_or(i64::MAX),
                             len: v.len(),
                         })?;
-                        widen(m.linear_len().saturating_add(m.quadratic_len()))
-                            .saturating_mul(COEFF_WRITE_STEPS)
+                        (
+                            model_bytes(m),
+                            widen(m.linear_len().saturating_add(m.quadratic_len()))
+                                .saturating_mul(COEFF_WRITE_STEPS),
+                        )
                     }
                 },
             }
         };
-        self.charge_steps(pos, copy_cost)?;
+        self.charge_clone(pos, copy_bytes)?;
+        self.charge_steps(pos, copy_steps)?;
 
         let frame = self.loop_stack.last().ok_or(Error::NoActiveLoop { pos })?;
         match &frame.kind {

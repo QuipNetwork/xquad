@@ -134,7 +134,7 @@ does.
 
 | Family | Count | Cost | Notes |
 |---|---|---|---|
-| [Control flow](../xqvm/instructions/control-flow.md) | 12 | `ITER` charges for the slice it copies -- 8 bytes per element of a `vec<int>`, a whole-model copy per element of a `vec<xqmx>`; the rest are free | Loop balance is checked statically; `RANGE` and `ITER` skip an empty body rather than running it once. The loop frame itself is uncharged but capped: the loop stack holds 8,192 frames and a program that grows past that faults with `LoopStackOverflow`. `LVAL` copies the current loop value without charging the allocation budget -- see [below](#what-is-not-enforced-today). `NOP` and `HALT` live here |
+| [Control flow](../xqvm/instructions/control-flow.md) | 12 | `ITER` charges for the slice it copies -- 8 bytes per element of a `vec<int>`, a whole-model copy per element of a `vec<xqmx>`; `LVAL` charges a whole-model copy when the element it copies out of the frame is a model; the rest are free | Loop balance is checked statically; `RANGE` and `ITER` skip an empty body rather than running it once. The loop frame itself is uncharged but capped: the loop stack holds 8,192 frames and a program that grows past that faults with `LoopStackOverflow`. `NOP` and `HALT` live here |
 | [Register I/O](../xqvm/instructions/register-io.md) | 5 | `INPUT` and `OUTPUT` charge for the value they copy across the host boundary, at the schedule's own rates; the rest are free | Both are also bounded by the calldata and output-slot counts the runtime sets. A model copies at the whole-model rate `ITER` pays, but a `vec<int>` costs 16 bytes per element here against `ITER`'s 8: the copy rate prices a `Vec` that grew by doubling, which is what `VECPUSH` charged for, while `ITER` allocates its slice at exact capacity |
 | [Stack manipulation](../xqvm/instructions/stack-manipulation.md) | 12 | Free | Depth is bounded at 8,192 items, checked statically and at runtime |
 | [Arithmetic](../xqvm/instructions/arithmetic.md) | 13 | Free | Integer only; every operation is range-checked and faults rather than wrapping |
@@ -219,14 +219,6 @@ is a constraint on the embedder rather than a hole in the meter: a chain runs
 tracer meters untrusted programs untraced, or accounts for the tracing copy
 outside the step budget. Stated normatively in `spec/xqvm/METERING.md` under
 Conformance.
-
-**`LVAL` copies without charging the allocation budget.** The step budget
-now prices the copy -- `LVAL` charges for the coefficients it clones out of
-a loop frame -- but the bytes that copy occupies are not charged, so a
-`vec<xqmx>` iterated with `LVAL` in the body holds one unaccounted model
-copy per live register beyond what `ITER` paid for. Bounded by the 256-slot
-register file, so a constant factor rather than an unbounded obligation,
-but one a memory bound has to include.
 
 **The reference integration does not check.** The fixture takes both
 budgets from the caller and bounds them with `MaxStepLimit` and
