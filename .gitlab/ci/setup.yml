@@ -40,7 +40,7 @@
 # the full set `make deps` installs. It fails, listing every unmatched
 # name, if any requested tool isn't found in the lock file -- so a typo in
 # a job's `CARGO_TOOLS` list cannot silently install nothing and pass. This
-# is what lets a job that needs only e.g. `git-cliff` or `mdbook` skip
+# is what lets a job that needs only e.g. `git-cliff` or `taplo` skip
 # installing (and caching) the rest of the toolchain.
 #
 # Job timeouts (audit finding CI-20): every job in verify.yml, test.yml,
@@ -117,7 +117,7 @@
         - make deps
     # Path plus a named subset of the pinned tools -- CARGO_TOOLS is a
     # comma-separated list the consuming job must set, e.g.
-    # `CARGO_TOOLS: mdbook,mdbook-mermaid`.
+    # `CARGO_TOOLS: taplo,cargo-deny`.
     cargo-tools-only:
         - !reference [.fragments, cargo-path]
         - bash scripts/install-cargo-tools.sh --only "${CARGO_TOOLS}"
@@ -294,10 +294,9 @@
 # subset of what `.rust`'s `make deps` already installs above, and two of
 # `.rust`'s three consumers -- verify:rust and test:rust -- run
 # unconditionally on every pipeline (test:wasm is path-gated; see the writer
-# note on `.rust`). That makes all three current consumers of THIS
-# template (verify:policy: taplo,cargo-deny,git-cliff;
-# verify:substrate-deny: taplo,cargo-deny; docs:build:
-# mdbook,mdbook-mermaid) pure readers of this entry: whatever they need
+# note on `.rust`). That makes both current consumers of THIS template
+# (verify:policy: taplo,cargo-deny,git-cliff; verify:substrate-deny:
+# taplo,cargo-deny) pure readers of this entry: whatever they need
 # here is already guaranteed present, or about to be re-pushed, by
 # verify:rust / test:rust. verify:substrate-deny adds a second cache entry
 # of its own for the fixture's downloads; that entry is not this one.

@@ -1,8 +1,11 @@
 # Documentation pipeline -- checks generated-docs freshness and handwritten
-# book drift, then builds the mdBook site. The built book is delivered as the
-# docs:build artifact and served from https://developers.quip.network/docs/xquad/
-# (QUI-1331); GitLab Pages now publishes only the redirect shim that points
-# docs.quip.network at that host.
+# book drift, then builds the book the way it is published. The developer
+# portal (quip.network/developers.quip.network) converts docs/book/src at the
+# newest release tag and serves it at
+# https://developers.quip.network/docs/xquad/. It takes nothing from this
+# pipeline but the fact that the tag's docs:build passed. GitLab Pages
+# publishes only the redirect shim that points docs.quip.network at that
+# host.
 #
 # All four jobs `needs:` every verify:*, test:*, and hardware:* job but
 # test:windows, which nothing waits on (see setup.yml's "Dependency gating"
@@ -77,35 +80,41 @@ docs:handwritten:
     script:
         - make -k check-docs-handwritten
 
-# mdbook + mdbook-mermaid only -- no cargo compile -- so this installs just
-# those two tools (see the `--only` note in setup.yml) rather than the full
-# dev-tool set `make deps` would pull in, and its cache narrows to
-# `.rust-tools`'s `.cargo/bin/` entry instead of carrying the full `target/`
-# cache in both directions for a job that never touches it. Unticketed, and
-# a bigger per-pipeline saving than the hardware uv-cache fix in Phase C2.
+# The book, built and checked with the developer portal's own code at the
+# commit PORTAL_COMMIT in the Makefile pins. `make check-docs-portal` has
+# the portal read this checkout as if it were the newest release, runs its
+# production build, serves it, and runs its smoke, book URL and diagram
+# checks. Markup the portal cannot convert, a moved page with no redirect
+# and a diagram it has no drawing for all fail here rather than in the
+# portal's pipeline after the tag.
+#
+# The NAME is an interface: the portal publishes a release tag only if its
+# pipeline has a successful job called exactly `docs:build`, and otherwise
+# keeps serving the previous release. Do not rename it.
 docs:build:
     stage: docs
-    extends: .rust-tools
+    # The portal's build is a heavy one, so it goes where the others do.
+    tags: [docker, amd64]
+    # Node 22 is what the portal's own image runs. The full bookworm image,
+    # not `-slim`: the job needs git and make. A readable version tag for
+    # the reasons given at `default: image:` in .gitlab-ci.yml.
+    image: node:22.23.5-bookworm
+    # Nothing here is Rust, so the default cargo cache would be pure waste.
+    cache: []
     needs:
         - job: dependency-gate
           optional: true
         - !reference [.needs-gates, verify-test-and-hardware]
     variables:
-        CARGO_TOOLS: mdbook,mdbook-mermaid
-    # 15m: cold-cache room for the mdbook and mdbook-mermaid installs on
-    # top of the book build itself. See setup.yml's "Job timeouts"
+        # The pages moved since the last release are read from a diff
+        # against its tag, which a shallow clone does not have.
+        GIT_DEPTH: 0
+    # 15m: every run is a cold one -- it clones the portal, installs its npm
+    # dependencies and builds the whole site. See setup.yml's "Job timeouts"
     # section.
     timeout: 15m
     script:
-        - make -k build-docs
-        # The sitemap is generated here rather than at publish time because the
-        # artifact is now the delivered product: the portal unpacks this whole
-        # tree at its own build time (QUI-1331), so anything the published book
-        # needs has to be inside it.
-        - sh scripts/gen-sitemap.sh docs/book/build https://developers.quip.network/docs/xquad > docs/book/build/sitemap.xml
-    artifacts:
-        paths:
-            - docs/book/build/
+        - make -k check-docs-portal
 
 # Publish the redirect shim, and tell the docs host to pick up a new book.
 #

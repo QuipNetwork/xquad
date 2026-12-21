@@ -388,7 +388,7 @@ happened to share a stage barrier and nothing else:
 | `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, Python advisories and licenses (pip-audit, `python-deny.toml`), the fresh-xqffi-cdylib check, the xqffi type-stub check, the uv cache-keys completeness check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render and filter check |
 | `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture; the Python suite and the signing-layer tests on native Windows |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
-| `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
+| `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, book build and checks on the developer portal's own code, GitLab Pages publish (release tags only) |
 | `release` | Is the artefact publishable, and (on a tag) published? | `release:validate` packaging checks on every pipeline including tags; crates.io + PyPI publishing and GitLab Release notes via git-cliff on a pushed tag |
 
 **Gating topology.** `verify:*` and `test:*` jobs all carry `needs: []`
@@ -497,9 +497,9 @@ A third is a gate, not a signal: a merge request from `release/*` fails `verify:
 **Naming.** A job's name prefix is its phase (`verify:rust` runs in the
 `verify` stage, `docs:build` in `docs`) -- that is the CI-side taxonomy.
 The Makefile stays action-first (`<action>-<subject>`, e.g. `lint-rust`,
-`build-docs`) -- that is the local-workflow taxonomy -- so most job names
-do not map onto their target mechanically: `verify:rust` runs `make -k
-lint-rust`, `docs:build` runs `make -k build-docs`. CI always invokes
+`check-docs-portal`) -- that is the local-workflow taxonomy -- so most job
+names do not map onto their target mechanically: `verify:rust` runs `make -k
+lint-rust`, `docs:build` runs `make -k check-docs-portal`. CI always invokes
 these with `-k` so every prerequisite in a merged job is attempted even
 after one fails; a plain local `make lint-rust` fails fast on the first,
 like any other non-`-k` target.

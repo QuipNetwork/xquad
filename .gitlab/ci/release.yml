@@ -196,9 +196,9 @@ release:validate:
     # exceptions, since `needs: []` already downloads nothing. Without it, GitLab
     # downloads every prior stage's artifacts by default; this job's
     # predecessor, the old tag-only release:validate, was seen
-    # downloading docs/book/build/ from docs:build before running a
-    # packaging check -- verified on the v0.3.1 tag pipeline -- which is
-    # pure waste. One job in this file consumes another's artifacts:
+    # downloading the rendered book docs:build uploaded back then before
+    # running a packaging check -- verified on the v0.3.1 tag pipeline --
+    # which is pure waste. One job in this file consumes another's artifacts:
     # release:pypi takes release:macos-wheels' wheels, and names that one
     # job in its `dependencies:`. Every other ordering relationship
     # between them is expressed through `needs:` alone.

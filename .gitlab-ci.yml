@@ -51,8 +51,8 @@ workflow:
 #   populated. `.rust-tools` (also in setup.yml) intentionally reuses this
 #   same `.cargo/bin/` key but only ever installs a named subset already
 #   covered by the jobs above, so its consumers (verify:policy,
-#   docs:build) are `policy: pull` -- see that template's comment before
-#   adding a fourth pull-only consumer of either entry.
+#   verify:substrate-deny) are `policy: pull` -- see that template's
+#   comment before adding a third pull-only consumer of either entry.
 
 default:
     # Readable version tag, no digest (QUI-1266). `rust:latest` moved OS
