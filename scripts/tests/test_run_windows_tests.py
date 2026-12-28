@@ -24,12 +24,13 @@ over a suite that is no longer the one Linux runs. These tests read both
 files as text, so they hold the script to the Makefile on any platform.
 
 The rest hold the script and the `test:windows` job to each other on what a
-run may take from the persistent `hopper` host (QUI-2713): tools only from
-the build directory, and no cache restored on protected refs or tags.
+run may take from the persistent Windows runners (QUI-2713, QUI-2762): tools
+only from the build directory, only tag and protected-ref runs on the
+protected runner, and no cache.
 
 The checks on the job read parsed YAML. The checks on the script are text
 guards: they catch a line that was removed or moved, not one that no longer
-does what it says. Only a run of the job on `hopper` shows that.
+does what it says. Only a run of the job on a Windows runner shows that.
 """
 
 from __future__ import annotations
@@ -136,21 +137,37 @@ def test_job_runs_the_script_with_build_dir_tools() -> None:
     assert root["variables"]["CARGO_HOME"] == "${CI_PROJECT_DIR}/.cargo"
 
 
-def test_job_caches_no_rustup_proxies() -> None:
-    """`.cargo/bin/` holds executables, and the script fetches them each run instead."""
-    (cache,) = _windows_job()["cache"]
-    assert not any(path.startswith(".cargo/bin") for path in cache["paths"])
-    assert cache["policy"] == "$WINDOWS_CACHE_POLICY"
+def test_job_caches_nothing() -> None:
+    """An explicit empty list: without the key the job inherits the default cache, `.cargo/bin/` included."""
+    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
+    assert root["default"]["cache"], "nothing to opt out of: drop `cache: []` and this test"
+    assert _windows_job()["cache"] == []
 
 
-def test_protected_refs_and_tags_never_restore_the_cache() -> None:
-    """A merge request job can rewrite the runner's local cache archive, so the protected side only pushes."""
+def test_each_runner_takes_one_windows_run_at_a_time() -> None:
+    """The lock is named after the runner's tag, so the two machines do not wait for each other."""
+    assert _windows_job()["resource_group"] == "$WINDOWS_RUNNER_TAG"
+
+
+def test_protected_refs_and_tags_run_on_the_protected_runner() -> None:
+    """A run that carries protected variables never asks for the unprotected runner, a release merge request's included.
+
+    GitLab takes the first rule that matches, so the protected rule names no
+    pipeline source and comes before the merge request rule.
+    """
     job = _windows_job()
-    assert job["variables"]["WINDOWS_CACHE_POLICY"] == "pull"
-    policies = {rule["if"]: rule.get("variables", {}).get("WINDOWS_CACHE_POLICY") for rule in job["rules"]}
-    assert policies["$CI_COMMIT_TAG"] == "push"
-    assert policies['$CI_COMMIT_REF_PROTECTED == "true"'] == "push"
-    assert {value for value in policies.values() if value is not None} == {"push"}
+    assert "$WINDOWS_RUNNER_TAG" in job["tags"]
+    assert not {"windows", "windows-protected", "windows-unprotected"} & set(job["tags"])
+    assert job["variables"]["WINDOWS_RUNNER_TAG"] == "windows-unprotected"
+    tags = {rule["if"]: rule.get("variables", {}).get("WINDOWS_RUNNER_TAG") for rule in job["rules"]}
+    assert tags["$CI_COMMIT_TAG"] == "windows-protected"
+    assert tags['$CI_COMMIT_REF_PROTECTED == "true"'] == "windows-protected"
+    assert tags['$CI_PIPELINE_SOURCE == "merge_request_event"'] is None
+    assert tags["$CI_COMMIT_BRANCH"] is None
+    assert {value for value in tags.values() if value is not None} == {"windows-protected"}
+    conditions = list(tags)
+    merge_request_rule = conditions.index('$CI_PIPELINE_SOURCE == "merge_request_event"')
+    assert conditions.index('$CI_COMMIT_REF_PROTECTED == "true"') < merge_request_rule
 
 
 def test_build_dir_tools_keep_the_host_rust_off_path() -> None:

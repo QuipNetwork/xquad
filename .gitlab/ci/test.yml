@@ -364,8 +364,9 @@ test:substrate:
 # job behind the statement in the README and the book that native Windows
 # is tested in CI.
 #
-# `hopper` is ONE machine, not a pool: the group's only Windows runner,
-# shared with other projects. Three decisions follow from that.
+# The Windows runners are single machines, not a pool, and are shared with
+# other projects: `hopper` for tags and protected refs, a second one
+# for everything else (below). Three decisions follow from that.
 #
 #   * IT FAILS HARD, AND NOTHING WAITS ON IT. There is no `allow_failure`:
 #     a job that only turns the pipeline orange is a job nobody reads, and
@@ -387,20 +388,20 @@ test:substrate:
 #     whole-workspace check, and `windows-paths` is accordingly most of
 #     the tree. What the gate buys is narrower than for the fixture jobs
 #     and still worth having: the project merges only on a green
-#     pipeline, so every pipeline that contains this job depends on one
-#     machine being up. With the gate, a merge request that touches only
-#     docs, the spec, the book or the other CI files neither queues on
-#     `hopper` nor waits for it. The four clauses are test:wasm's, for
+#     pipeline, so every pipeline that contains this job depends on a
+#     Windows runner being up. With the gate, a merge request that
+#     touches only docs, the spec, the book or the other CI files neither
+#     queues on one nor waits for it. The four clauses are test:wasm's, for
 #     the reasons given there: unconditional on tags and protected refs,
 #     so a wrong list costs a late signal on `main`.
-#   * THERE IS A SWITCH FOR WHEN `hopper` IS DOWN. Set the project CI/CD
-#     variable XQUAD_WINDOWS_SUITE to "off" and the job is not created
-#     anywhere, tags included. Without it an outage would hold every code
-#     merge request pending until a commit removed the job. Whoever sets
-#     it removes it when the machine is back: while it is set, nothing
-#     tests Windows and nothing says so.
+#   * THERE IS A SWITCH FOR WHEN A WINDOWS RUNNER IS DOWN. Set the
+#     project CI/CD variable XQUAD_WINDOWS_SUITE to "off" and the job is
+#     not created anywhere, tags included. Without it an outage would
+#     hold every code merge request pending until a commit removed the
+#     job. Whoever sets it removes it when the machine is back: while it
+#     is set, nothing tests Windows and nothing says so.
 #
-# `hopper` is a shell executor running Windows PowerShell 5.1, so `image:`
+# Both are shell executors running Windows PowerShell 5.1, so `image:`
 # is ignored and the toolchain is whatever the job provisions. The script
 # does that: the uv the Makefile pins, Python 3.13 through uv, rustup with
 # the toolchain rust-toolchain.toml names. It does not install the MSVC
@@ -417,11 +418,40 @@ test:substrate:
 # even with the extra installed. There are no Windows wheels of xqffi or
 # quip-signer, so both compile from source here.
 #
-# `hopper` takes merge request pipelines and protected-ref and tag
-# pipelines on the same persistent machine and the same runner account,
-# so a merge request's code can leave something behind for a later
-# protected job (QUI-2713). The job narrows what a protected run takes
-# from the host to what it cannot avoid taking:
+# Tag and protected-ref runs go to one runner and every other run to
+# another (QUI-2762). The rules set WINDOWS_RUNNER_TAG to
+# `windows-protected` on tags and on protected-ref pipelines, and leave
+# it at `windows-unprotected` everywhere else; the job asks for that tag.
+# `hopper` carries `windows-protected` and is registered as a protected
+# runner, so GitLab gives it jobs from protected refs and tags only. All
+# other merge request and branch jobs run on a separate runner that
+# carries `windows-unprotected`.
+#
+#   * THE TAG ROUTES; THE RUNNER'S PROTECTED FLAG IS THE BOUNDARY. A merge
+#     request that edits this YAML to ask for `windows-protected`, or adds
+#     a job of its own with that tag, gets a job no runner takes, and it
+#     stays pending. Nothing in this file has to hold for the split to
+#     hold.
+#   * A RUN THAT CARRIES PROTECTED VARIABLES GOES TO THE PROTECTED RUNNER.
+#     The project lets a merge request pipeline between two protected
+#     branches of this project, such as a release merge request, use
+#     protected variables and runners. CI_COMMIT_REF_PROTECTED is "true"
+#     there, so the protected rule takes it. On the unprotected runner,
+#     whatever an earlier merge request left could read the publishing
+#     tokens. Its source is a protected branch, so what it brings to
+#     `hopper` is code that only a Maintainer could put there. Every
+#     other merge request, a fork's included, gets no protected variables
+#     and takes the unprotected runner.
+#   * THE TWO RUNNERS ARE SEPARATE MACHINES. A second account on `hopper`
+#     would leave both sharing one Windows installation. Neither service
+#     may run as LocalSystem. That is runner registration, outside this
+#     repository.
+#
+# Beneath the split, the job narrows what a run takes from the host to
+# what it cannot avoid taking. On the protected runner that guards against
+# leftovers from an earlier protected run; on the unprotected one it keeps
+# one merge request's leftovers from reaching the next merge request's
+# build tools:
 #
 #   * XQUAD_WINDOWS_BUILD_DIR_TOOLS=1 makes the script run only tools it
 #     fetches into the build directory: the pinned uv, rustup-init, and
@@ -446,71 +476,49 @@ test:substrate:
 #     UV_PYTHON_INSTALL_DIR and UV_CACHE_DIR keep what uv writes inside
 #     the build directory. The script gives pytest a throwaway home and
 #     deletes it.
-#   * Protected refs and tags never restore the cache; see the cache
-#     comment below.
+#   * Nothing is cached; see the cache comment below.
 #
-# What the YAML cannot close, and the runner change that would, is in
-# QUI-2713 and the merge request for it: the host itself (Windows,
-# PowerShell, curl.exe, git, the MSVC build tools), the directory the
-# runner puts first on PATH (`D:\GitLab-Runner\venv\Scripts`, which a job
-# can write to and where git is looked up first), the runner account's own
-# state (its .gitconfig, which the runner's fetch reads, its PowerShell
-# modules, which the runner's own shell loads, scheduled tasks, its
-# registry), and the build directory's `.git`, which the runner reuses
-# between jobs. Only a runner that keeps merge request jobs off this
-# account closes those.
+# What the script cannot narrow is the host itself (Windows, PowerShell,
+# curl.exe, git, the MSVC build tools), the directory the runner puts
+# first on PATH (`D:\GitLab-Runner\venv\Scripts`, where git is looked up
+# first), the runner account's own state (its .gitconfig, which the
+# runner's fetch reads, its PowerShell modules, which the runner's own
+# shell loads, scheduled tasks, its registry), and the build directory's
+# `.git`, which the runner reuses between jobs. On the protected runner
+# only protected-ref and tag code reaches those. On the unprotected runner
+# every merge request reaches them, so one merge request's job can still
+# affect the next one's there (QUI-2713, QUI-2762).
 #
-# The cache is this job's own, under a `windows` prefix: a Windows
-# `target/` must never reach a Linux job, nor the reverse. The runners
-# share no cache server (setup.yml's "Job timeouts" section), so hopper
-# archives the cache itself, and that is most of the job's wall clock:
-# in the first runs saving it took 10 to 13 minutes and restoring it 2 to
-# 4.5, against about 2 minutes of tests. Two choices follow from that.
+# The job caches nothing, and says so with `cache: []`: without that line
+# it would inherit the pipeline-wide default in .gitlab-ci.yml, which
+# includes `.cargo/bin/`. Two reasons:
 #
-#   * Only `target/` and cargo's registry are cached, keyed on Cargo.lock.
-#     A uv entry keyed on uv.lock and pyproject.toml cost about 50-80 s to
-#     restore and 3.5 minutes to save, and saved about 70 s of `uv sync`.
-#     UV_CACHE_DIR still points inside the checkout, so a run writes
-#     nothing outside the build directory and `git clean` empties it.
-#     `.uv-python/` was never cacheable: uv links the Python it installs
-#     with a directory junction, the runner's archiver cannot read one
-#     ("Incorrect function"), and a path it cannot read fails the whole
-#     entry. Downloading Python again costs a few seconds to a few
-#     minutes, depending on the network.
-#   * Protected refs and tags push the cache without restoring it;
-#     every other pipeline pulls it. The key changes only with
-#     Cargo.lock, so a save on every green merge request rewrote the
-#     same archive. A merge request that changes Cargo.lock builds cold
-#     until its lock reaches main or dev. This job is the sole writer of
-#     the entry.
-#   * The protected side never restores because no key or policy can
-#     keep a merge request away from the archive. With no cache server,
-#     the runner keeps cache archives as plain files under its own
-#     working directory on `hopper`, which job code can overwrite
-#     whatever key and policy its YAML names, and `target/` holds
-#     executables: build scripts and proc-macro DLLs that cargo runs
-#     when their fingerprints match. A protected run therefore builds
-#     cold, from sources Cargo.lock pins by checksum, and only hands its
-#     result to merge requests. The cost is a cold build and a save on
-#     every protected-ref and tag run. No job `needs:` this one, but the
-#     resource group below runs one at a time, so a merge request's
-#     Windows job queues behind them.
-#   * The key carries no protection marker of its own. GitLab already
-#     suffixes it `-protected` or `-non_protected`, and gives
-#     `-protected` to any pipeline a Maintainer starts, merge requests
-#     included, which is why every key on this project ends in it today.
-#     A YAML marker would add nothing a merge request could not edit
-#     out, and with the protected side never restoring there is no read
-#     left to separate.
-#   * The rustup proxies (`.cargo/bin/`) are not cached: they are
-#     executables, and the script deletes and fetches them each run.
+#   * IT SAVED NO TIME. Over four runs of each kind on `hopper` in
+#     December 2026, restoring `target/` and cargo's registry took about
+#     113 s and made the script about 101 s faster. Runs that restored and
+#     runs that built cold both took about 7.9 minutes after the checkout.
+#     A uv entry was no better: it cost 50-80 s to restore and 3.5 minutes
+#     to save, and saved about 70 s of `uv sync`. `.uv-python/` cannot be
+#     cached at all: uv links the Python it installs with a directory
+#     junction, which the runner's archiver cannot read.
+#   * IT CARRIED EXECUTABLES BETWEEN JOBS. `target/` holds build scripts
+#     and proc-macro DLLs that cargo runs when their fingerprints match,
+#     and with no cache server the runner keeps its archives as plain
+#     files that any job on that runner can overwrite. One merge request
+#     could plant a build script that another's run executes.
+#
+# CARGO_HOME, UV_CACHE_DIR and `target/` stay inside the checkout, so the
+# runner's `git clean` empties them before the next job.
 test:windows:
     stage: test
-    tags: [windows, x86_64]
-    # hopper takes two jobs at once. Two Windows runs side by side slowed
-    # the suite about fivefold, and a test that waits 10 s on a solver
-    # subprocess timed out. One run at a time, across every pipeline.
-    resource_group: windows-hopper
+    # `windows-unprotected` unless a rule says `windows-protected`; see the
+    # runner comment above the job.
+    tags: [$WINDOWS_RUNNER_TAG, x86_64]
+    # A runner may take two jobs at once. Two Windows runs side by side on
+    # `hopper` slowed the suite about fivefold, and a test that waits 10 s
+    # on a solver subprocess timed out. One run at a time on each runner,
+    # across every pipeline; the two runners do not wait for each other.
+    resource_group: $WINDOWS_RUNNER_TAG
     needs:
         - job: dependency-gate
           optional: true
@@ -519,10 +527,10 @@ test:windows:
           when: never
         - if: $CI_COMMIT_TAG
           variables:
-              WINDOWS_CACHE_POLICY: push
+              WINDOWS_RUNNER_TAG: windows-protected
         - if: $CI_COMMIT_REF_PROTECTED == "true"
           variables:
-              WINDOWS_CACHE_POLICY: push
+              WINDOWS_RUNNER_TAG: windows-protected
         - if: $CI_PIPELINE_SOURCE == "merge_request_event"
           changes:
               paths: *windows-paths
@@ -543,19 +551,11 @@ test:windows:
         # Only tools fetched into the build directory; see the comment above
         # the job.
         XQUAD_WINDOWS_BUILD_DIR_TOOLS: "1"
-        # `push` on tags and protected refs, from the rules that create the
-        # job there; see the cache comment above the job.
-        WINDOWS_CACHE_POLICY: pull
-    cache:
-        - key:
-              prefix: "windows"
-              files:
-                  - Cargo.lock
-          policy: $WINDOWS_CACHE_POLICY
-          paths:
-              - .cargo/registry/
-              - .cargo/git/
-              - target/
+        # `windows-protected` on tags and protected refs, from the rules
+        # that create the job there; see the runner comment above the job.
+        WINDOWS_RUNNER_TAG: windows-unprotected
+    # Not the inherited default; see the cache comment above the job.
+    cache: []
     script:
         # $PSHOME, the running shell's own directory: a bare `powershell` is
         # looked up on PATH, which starts with a directory a job can write to.

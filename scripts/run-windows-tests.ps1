@@ -18,7 +18,7 @@
 # Run the non-hardware Python suite on native Windows, where there is no
 # `make`.
 #
-# The `test:windows` CI job runs this on the `hopper` runner, and a local
+# The `test:windows` CI job runs this on the Windows runners, and a local
 # Windows machine runs the same thing:
 #
 #     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-windows-tests.ps1
@@ -52,10 +52,11 @@
 # %USERPROFILE%\.rustup. PATH changes last only as long as this process.
 #
 # XQUAD_WINDOWS_BUILD_DIR_TOOLS=1, which the test:windows job sets, runs
-# only tools from the build directory instead. `hopper` is a persistent
-# machine whose runner account also runs merge request code, so anything
-# a job leaves in that account's profile would run in the next job,
-# protected refs and tags included (QUI-2713). In this mode the script:
+# only tools from the build directory instead. The Windows runners are
+# persistent machines, so anything a job leaves in the runner account's
+# profile would run in the next job on that runner, which on the
+# unprotected runner is another merge request's (QUI-2713, QUI-2762). In
+# this mode the script:
 #
 #   * loads PowerShell modules from $PSHOME only, not from the account's
 #     Documents folder, which PSModulePath lists first;
@@ -73,7 +74,7 @@
 #     or a pyproject.toml: cargo would read the first two, and uv could
 #     take the last for the root of a workspace that contains this project;
 #   * empties .windows-tools and CARGO_HOME\bin, then downloads the pinned
-#     uv and rustup, ignoring a host install and a cached one;
+#     uv and rustup, ignoring a host install and one an earlier run left;
 #   * fails unless uv, rustup, cargo and rustc resolve inside the
 #     repository.
 #
@@ -217,7 +218,7 @@ if ($BuildDirTools) {
     if (-not $env:CARGO_HOME -or -not (Test-InRepo $env:CARGO_HOME)) {
         throw "XQUAD_WINDOWS_BUILD_DIR_TOOLS=1 needs CARGO_HOME inside $RepoRoot, not '$env:CARGO_HOME'"
     }
-    # Nothing an earlier run or a restored cache left is run.
+    # Nothing an earlier run left is run.
     foreach ($stale in @($ToolsDir, (Join-Path $env:CARGO_HOME 'bin'))) {
         if (Test-Path $stale) {
             Remove-Item -Recurse -Force $stale
@@ -422,8 +423,9 @@ if ($JUnitDir) {
 # HOME is what the POSIX-minded fixtures set, so both point at it. The suite's
 # own fixtures already keep it out of the real profile; this is the second
 # line of defence that keeps a test that forgets one from writing ~\.quip into
-# the account of whoever runs this, which on `hopper` is the shared runner
-# account. The directory is removed afterwards, pass or fail.
+# the account of whoever runs this, which in CI is the runner account that
+# every job on that runner shares. The directory is removed afterwards, pass
+# or fail.
 $pytestHome = Join-Path $ToolsDir 'pytest-home'
 if (Test-Path $pytestHome) {
     Remove-Item -Recurse -Force $pytestHome
