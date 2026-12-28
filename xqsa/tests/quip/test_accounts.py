@@ -613,6 +613,17 @@ class TestEdgeCases:
         with pytest.raises(ValueError, match="not a project .quip/ directory"):
             use_account("a", level="project")
 
+    def test_dangling_link_in_working_directory_refused(self, quip_home) -> None:
+        home, project = quip_home
+        (home / "gone").mkdir()
+        _link_directory(project / ".quip", home / "gone")
+        (home / "gone").rmdir()
+        with pytest.raises(ValueError, match="not a project .quip/ directory"):
+            create_account("a", level="project")
+        create_account("a", level="user")
+        with pytest.raises(ValueError, match="not a project .quip/ directory"):
+            use_account("a", level="project")
+
     def test_link_to_user_level_is_never_a_project(self, quip_home) -> None:
         home, project = quip_home
         create_account("a", level="user")
