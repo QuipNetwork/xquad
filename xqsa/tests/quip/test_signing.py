@@ -432,7 +432,7 @@ class TestKeystore:
         assert loaded.account_id == loaded.signer.account_id
         assert created.signer.account_id == loaded.signer.account_id
 
-    @pytest.mark.skipif(os.name != "posix", reason="Windows has no owner-only mode bits: stat reports 0o666")
+    @pytest.mark.skipif(os.name != "posix", reason="Windows protects the file by access list; see test_accounts.py")
     def test_generated_file_is_0600(self, tmp_path) -> None:
         path = tmp_path / "keystore.json"
         generate_keystore(path)

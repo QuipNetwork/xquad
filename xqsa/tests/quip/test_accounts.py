@@ -21,6 +21,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
+import warnings
 from pathlib import Path
 
 import pytest
@@ -58,6 +61,29 @@ def _link_directory(link: Path, target: Path) -> None:
         _winapi.CreateJunction(str(target), str(link))
     else:
         link.symlink_to(target)
+
+
+def _windows_access(path: Path) -> set[tuple[str, str]]:
+    """The ``(type, SID)`` of every entry in the access list Windows holds for ``path``."""
+    script = (
+        "$rules = (Get-Acl -LiteralPath $env:ACL_PATH).GetAccessRules($true, $true, "
+        "[Security.Principal.SecurityIdentifier]); "
+        '$rules | ForEach-Object { "$($_.AccessControlType) $($_.IdentityReference.Value)" }'
+    )
+    listed = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script],
+        env={**os.environ, "ACL_PATH": str(path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return {(kind, sid) for kind, sid in (line.split() for line in listed.stdout.splitlines() if line.strip())}
+
+
+def _current_sid() -> str:
+    """The SID of the account running the tests, as Windows reports it."""
+    listed = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, check=True)
+    return re.search(rb"S-1-[0-9-]+", listed.stdout)[0].decode()
 
 
 def _keystore(path: Path, **fields) -> None:
@@ -216,8 +242,59 @@ class TestCreate:
         raw = json.loads(account.path.read_text())
         assert raw["master_seed_hex"] == SEED_A
         assert raw["account_id_hex"] == "0x" + account.account_id.hex()
-        if os.name == "posix":  # Windows has no owner-only mode bits: stat reports 0o666 for any writable file.
+        if os.name == "posix":  # Windows has an access list instead, tested below.
             assert account.path.stat().st_mode & 0o777 == 0o600
+
+    @pytest.mark.skipif(os.name != "nt", reason="POSIX protects the file by mode, checked above")
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_windows_keystore_is_closed_to_other_users(self, quip_home, overwrite) -> None:
+        home, _ = quip_home
+        (home / ".quip").mkdir()
+        # Everyone may read whatever is created here, as in a folder shared between users.
+        subprocess.run(
+            ["icacls", str(home / ".quip"), "/grant", "*S-1-1-0:(OI)(CI)R"], check=True, stdout=subprocess.DEVNULL
+        )
+        if overwrite:
+            _keystore(home / ".quip" / "keystore.json")
+            assert ("Allow", "S-1-1-0") in _windows_access(home / ".quip" / "keystore.json")
+        account = create_account(level="user", overwrite=overwrite)
+        # SYSTEM and Administrators can read any file regardless; the user is named, not the owner,
+        # which for a file made from an elevated prompt is the Administrators group.
+        assert _windows_access(account.path) == {
+            ("Allow", "S-1-5-18"),
+            ("Allow", "S-1-5-32-544"),
+            ("Allow", _current_sid()),
+        }
+        assert _files(home / ".quip") == {account.path}
+
+    @pytest.mark.skipif(os.name != "nt", reason="the Win32 helpers exist only on Windows")
+    def test_windows_private_file_never_replaces_one(self, tmp_path) -> None:
+        from xqsa.quip._windows import create_private_file
+
+        taken = tmp_path / "taken"
+        taken.write_text("mine")
+        with pytest.raises(FileExistsError) as caught:
+            create_private_file(taken)
+        assert caught.value.filename == str(taken)
+        assert taken.read_text() == "mine"
+
+    @pytest.mark.skipif(os.name != "nt", reason="POSIX warns on real mode bits")
+    def test_windows_load_does_not_warn(self, quip_home) -> None:
+        from xqsa.quip.signing import load_keystore
+
+        account = create_account("a", level="user", seed=SEED_A)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert load_keystore(account.path).account_id == account.account_id
+
+    @pytest.mark.skipif(os.name != "posix", reason="Windows reports no real mode bits, so it never warns")
+    def test_posix_load_warns_when_others_can_read(self, quip_home) -> None:
+        from xqsa.quip.signing import load_keystore
+
+        account = create_account("a", level="user", seed=SEED_A)
+        account.path.chmod(0o644)
+        with pytest.warns(UserWarning, match=r"group/world-accessible permissions \(644\)"):
+            load_keystore(account.path)
 
     def test_fresh_seeds_differ(self, quip_home) -> None:
         assert create_account("a", level="user").account_id != create_account("b", level="user").account_id
