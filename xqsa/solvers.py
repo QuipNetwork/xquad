@@ -154,7 +154,7 @@ class SolverDWave(Solver):
     def __init__(self, *, mode: str = "qpu", **params: Any) -> None:
         if mode != "qpu":
             raise ValueError(f"Unsupported mode {mode!r}. Supported: ['qpu']; hybrid modes are not available yet.")
-        from .inprocess.dwave import InProcessDWave
+        from .dwave import InProcessDWave
 
         super().__init__(InProcessDWave(**params), mode=mode)
 

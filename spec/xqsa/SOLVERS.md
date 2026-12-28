@@ -122,7 +122,7 @@ Configuration (constructor arg, then environment): `url`/`QUIP_RPC_URL`, `seed`,
 | `SolverCPU` | `InProcessCPU` (`inprocess/cpu.py`) | (base) | CPU | implemented |
 | `SolverGPU(engine="cuda")` | `InProcessCuda` (`inprocess/cuda.py`) | `[cuda]` | NVIDIA CUDA GPU | implemented |
 | `SolverGPU(engine="metal")` | `InProcessMetal` (`inprocess/metal.py`) | `[metal]` | Apple Metal GPU | implemented |
-| `SolverDWave(mode="qpu")` | `InProcessDWave` (`inprocess/dwave.py`) | `[dwave]` | D-Wave QPU (cloud) | implemented |
+| `SolverDWave(mode="qpu")` | `InProcessDWave` (`dwave.py`) | `[dwave]` | D-Wave QPU (cloud) | implemented |
 | `SolverQuip` | -- (`quip/`) | `[quip]` | Quip Network mempool (miner-solved) | implemented |
 | `SolverIBMQAOA` | -- | `[ibm]` | IBM QPU / AerSimulator | planned |
 | `SolverIonQQAOA` | -- | `[ionq]` | IonQ trapped-ion QPU | planned |
