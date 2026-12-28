@@ -34,7 +34,7 @@ class TestRegistry:
 
     def test_expected_solver_names(self) -> None:
         """SOLVERS exposes exactly the registered backend names."""
-        assert set(xqsa.SOLVERS) == {"cpu", "dwave", "cuda", "metal", "quip"}
+        assert set(xqsa.SOLVERS) == {"cpu", "dwave", "cuda", "metal", "gpu", "quip"}
 
     def test_quip_registered_and_env_driven(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """'quip' maps to SolverQuip and builds with no seed (env-configured).

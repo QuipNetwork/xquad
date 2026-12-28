@@ -261,6 +261,24 @@ def _error_text(error: Any) -> str:
     return str(described()) if callable(described) else str(error)
 
 
+def open_metal() -> tuple[Any, Any]:
+    """Import Metal and open the default device, returning the module and the device.
+
+    Raises:
+        ImportError: if ``pyobjc-framework-Metal`` is not installed.
+        RuntimeError: if no Metal GPU is detected.
+    """
+    try:
+        import Metal
+    except ImportError as exc:
+        raise ImportError("Metal is not installed. Install xquad with: pip install xquad[metal]") from exc
+
+    device = Metal.MTLCreateSystemDefaultDevice()
+    if device is None:
+        raise RuntimeError("No Metal GPU detected. The Metal engine requires a Mac with an Apple Metal GPU.")
+    return Metal, device
+
+
 class InProcessMetal(Implementation):
     """Simulated annealing / Gibbs sampling using custom Metal shaders.
 
@@ -302,17 +320,7 @@ class InProcessMetal(Implementation):
         _check_algorithm(algorithm, _SUPPORTED_ALGORITHMS, "the Metal engine")
         _check_beta_schedule(beta_schedule_type)
 
-        try:
-            import Metal as _metal
-        except ImportError as exc:
-            raise ImportError("Metal is not installed. Install xquad with: pip install xquad[metal]") from exc
-
-        device = _metal.MTLCreateSystemDefaultDevice()
-        if device is None:
-            raise RuntimeError("No Metal GPU detected. The Metal engine requires a Mac with an Apple Metal GPU.")
-
-        self._metal = _metal
-        self._device = device
+        self._metal, self._device = open_metal()
         self.algorithm = algorithm
         super().__init__(
             num_reads=num_reads,

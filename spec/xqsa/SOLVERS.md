@@ -7,7 +7,7 @@ Public solver classes are named for where the model is solved: `SolverCPU`, `Sol
 | Selector | Class | Picks |
 |----------|-------|-------|
 | `algorithm` | `SolverCPU`, `SolverGPU` | The sampling algorithm. Values follow the solver binary suffixes (`sa`, `gibbs`, ...), so new algorithms add values rather than renames. |
-| `engine` | `SolverGPU` | The GPU runtime: `"cuda"` or `"metal"`. Required; there is no auto-detection. |
+| `engine` | `SolverGPU` | The GPU runtime: `"cuda"`, `"metal"`, or `"auto"` to detect one (see [Engine detection](#engine-detection)). Required; `"auto"` is not a default. |
 | `mode` | `SolverDWave` | How D-Wave hardware is used: `"qpu"`. |
 
 Selectors are keyword-only constructor arguments. Each class passes every other keyword through to the implementation it composes (see [INTERFACE.md](INTERFACE.md)). Implementations are named for how they run: `InProcessCPU`, `InProcessCuda`, `InProcessMetal` and `InProcessDWave` run in the Python process. `BinaryImplementation` (`binary.py`) runs a solver-core binary; no public solver uses it until the CPU family moves onto it. None of them is exported from `xqsa`.
@@ -31,6 +31,22 @@ Custom GPU kernels (CUDA `.cu` / Metal `.metal`) bypassing the D-Wave SDK for th
 `InProcessMetal` (`engine="metal"`) is the Apple Silicon counterpart, using inline Metal Shading Language kernels dispatched via `pyobjc-framework-Metal`. It supports `algorithm="sa"` (simulated annealing) and `algorithm="gibbs"` (block Gibbs sampling over a greedy graph colouring), on dense float32 arrays.
 
 Both engines generate acceptance randomness on-device per replica, so no random buffer is allocated.
+
+### Engine detection
+
+`SolverGPU(engine="auto")` probes for CUDA, then Metal, when it is constructed, and runs the first engine that is available:
+
+| Order | Engine | Available when |
+|-------|--------|----------------|
+| 1 | `"cuda"` | CuPy imports and reports at least one device |
+| 2 | `"metal"` | The `Metal` framework bindings import and return a default device |
+
+- `params["engine"]` records the engine that ran, `"cuda"` or `"metal"`, never `"auto"`.
+- The hardware alone picks the engine. An `algorithm` or parameter the picked engine does not support raises as it does when that engine is named; the other engine is not tried.
+- With no engine available the constructor raises `RuntimeError`, giving the reason each probe failed. It never falls back to the CPU.
+- A probe does not compile a kernel, so an engine that passes can still fail in `solve()`.
+
+The engines differ in precision and default `beta_schedule_type`, so one seed gives different samples on each. A reproducible run names its engine.
 
 ### In-process algorithms
 
@@ -131,13 +147,14 @@ The public classes live in `solvers.py`, except `SolverQuip` in the `quip/` pack
 
 ## Selecting by Name
 
-`xqsa.build_solver(name, *, seed=None)` constructs a solver from a short, CLI-friendly name, decoupling callers (example runners, the smoke harness, `--solver` flags) from concrete class names. `xqsa.SOLVERS` is the authoritative name -> factory map and `xqsa.DEFAULT_SOLVER` is the baseline. A factory is a class or a `functools.partial` of one, so `cuda` and `metal` both build `SolverGPU`. `seed` is forwarded only to the classical SA backends; the QPU is physical hardware and `quip` is configured from the environment, so both take no seed. The `cuda` and `metal` entries bind `num_reads=200` and `num_sweeps=2000`, so `SOLVERS["cuda"]()` and `build_solver("cuda")` build the same solver; a keyword passed to the factory overrides them.
+`xqsa.build_solver(name, *, seed=None)` constructs a solver from a short, CLI-friendly name, decoupling callers (example runners, the smoke harness, `--solver` flags) from concrete class names. `xqsa.SOLVERS` is the authoritative name -> factory map and `xqsa.DEFAULT_SOLVER` is the baseline. A factory is a class or a `functools.partial` of one, so `cuda`, `metal` and `gpu` all build `SolverGPU`. `seed` is forwarded only to the classical SA backends; the QPU is physical hardware and `quip` is configured from the environment, so both take no seed. The `cuda`, `metal` and `gpu` entries bind `num_reads=200` and `num_sweeps=2000`, so `SOLVERS["cuda"]()` and `build_solver("cuda")` build the same solver; a keyword passed to the factory overrides them.
 
 | Name | Builds |
 |------|--------|
 | `cpu` (default) | `SolverCPU()` |
 | `cuda` | `SolverGPU(engine="cuda")` |
 | `metal` | `SolverGPU(engine="metal")` |
+| `gpu` | `SolverGPU(engine="auto")` |
 | `dwave` | `SolverDWave()` |
 | `quip` | `SolverQuip()` (env-configured; no seed; needs `[quip]`) |
 

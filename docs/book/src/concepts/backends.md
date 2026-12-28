@@ -19,6 +19,8 @@ choice.
 so a caller can stay backend-agnostic. `seed` reaches the three classical
 simulated-annealing backends and is ignored by `dwave` (physical
 hardware has no seed) and `quip` (env-configured, no local randomness).
+The name `gpu` builds `cuda` or `metal`, whichever the machine has; see
+[Local Solvers](../solving/local.md#letting-the-hardware-pick).
 
 ## What Actually Distinguishes Them
 

@@ -7,7 +7,8 @@ it: installation, parameters, and what its result actually contains.
 `xqsa` is the package that does this. It defines one base class,
 `Solver`, and four classes built on it -- `SolverCPU`, `SolverGPU`,
 `SolverDWave`, and `SolverQuip` -- which cover the five backends:
-`SolverGPU` runs on either a CUDA or a Metal GPU, picked by its `engine`.
+`SolverGPU` runs on either a CUDA or a Metal GPU, picked by its `engine`
+or detected with `engine="auto"`.
 A model built from `xqcp` or by hand in XQVM bytecode does not know or
 care which one samples it.
 
@@ -82,13 +83,14 @@ entirely, with no `seed`, `reads`, or `params`; see
 
 `build_solver` constructs any of the five from a short string, so a
 caller -- an example runner, a CLI flag, a script -- can stay
-backend-agnostic:
+backend-agnostic. A sixth name, `gpu`, builds `cuda` or `metal`,
+[whichever the machine has](local.md#letting-the-hardware-pick):
 
 ```python
 from xqsa import SOLVERS, DEFAULT_SOLVER, build_solver
 
 print(sorted(SOLVERS))
-# ['cpu', 'cuda', 'dwave', 'metal', 'quip']
+# ['cpu', 'cuda', 'dwave', 'gpu', 'metal', 'quip']
 print(DEFAULT_SOLVER)
 # cpu
 
@@ -97,16 +99,16 @@ result = solver.solve(model)
 ```
 
 `seed` reaches the three classical simulated-annealing backends
-(`cpu`, `cuda`, `metal`) and is ignored for `dwave`
+(`cpu`, `cuda`, `metal`, so `gpu` too) and is ignored for `dwave`
 (physical hardware has no seed) and `quip` (configured from the
 environment; the miner's own randomness is out of the caller's control).
 
 The registry otherwise uses each backend's own constructor defaults,
-with one exception: its `cuda` and `metal` entries raise `num_reads`
+with one exception: its `cuda`, `metal` and `gpu` entries raise `num_reads`
 to 200 and `num_sweeps` to 2000, rather than the 100 and 1000 the bare
 constructor defaults to. They build
 `SolverGPU(engine="cuda", num_reads=200, num_sweeps=2000)` and the same
-with `engine="metal"`.
+with `engine="metal"` or `engine="auto"`.
 [Local Solvers](local.md#gpu-backends-solvergpu)
 has the constructor defaults for every backend.
 

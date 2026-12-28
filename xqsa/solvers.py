@@ -86,9 +86,14 @@ class SolverCPU(Solver):
 class SolverGPU(Solver):
     """Parallel-replica sampling on a GPU.
 
-    ``engine`` is required: ``"cuda"`` (NVIDIA, through CuPy) or ``"metal"``
-    (Apple Silicon). ``algorithm`` is ``"sa"`` on both engines, or
-    ``"gibbs"`` on Metal.
+    ``engine`` is required: ``"cuda"`` (NVIDIA, through CuPy), ``"metal"``
+    (Apple Silicon), or ``"auto"``, which picks the first of CUDA and Metal
+    that finds a GPU. ``params["engine"]`` in the result names the engine that
+    ran, never ``"auto"``. ``algorithm`` is ``"sa"`` on both engines, or
+    ``"gibbs"`` on Metal; it does not affect which engine ``"auto"`` picks.
+
+    The engines differ in precision and default schedule, so one seed gives
+    different samples on each. Name the engine for a reproducible run.
 
     Examples:
 
@@ -107,19 +112,38 @@ class SolverGPU(Solver):
 
     Raises:
         ValueError: if ``engine`` or ``algorithm`` is not supported.
-        ImportError: if the engine's optional dependency is not installed.
-        RuntimeError: if the engine finds no GPU.
+        ImportError: if the named engine's optional dependency is not installed.
+        RuntimeError: if the named engine finds no GPU, or ``"auto"`` finds no
+            usable engine; the message then says why each one failed.
     """
 
     def __init__(self, *, engine: str, algorithm: str = "sa", **params: Any) -> None:
+        if engine == "auto":
+            engine = _detect_engine()
         impl: type[Implementation]
         if engine == "cuda":
             from .inprocess.cuda import InProcessCuda as impl
         elif engine == "metal":
             from .inprocess.metal import InProcessMetal as impl
         else:
-            raise ValueError(f"Unsupported engine {engine!r}. Supported: ['cuda', 'metal']")
+            raise ValueError(f"Unsupported engine {engine!r}. Supported: ['auto', 'cuda', 'metal']")
         super().__init__(impl(algorithm=algorithm, **params), engine=engine, algorithm=algorithm)
+
+
+def _detect_engine() -> str:
+    """Name the first engine that finds a GPU: CUDA, then Metal."""
+    from .inprocess.cuda import open_cuda
+    from .inprocess.metal import open_metal
+
+    failures = []
+    for engine, probe in (("cuda", open_cuda), ("metal", open_metal)):
+        try:
+            probe()
+        except (ImportError, RuntimeError) as exc:
+            failures.append(f"\n  {engine}: {exc}")
+        else:
+            return engine
+    raise RuntimeError("No usable GPU engine." + "".join(failures))
 
 
 class SolverDWave(Solver):
@@ -161,13 +185,15 @@ class SolverDWave(Solver):
 
 # CLI name -> solver factory. ``cpu`` is the default everywhere: it needs no
 # extra deps or hardware, so it is the reproducible baseline against which
-# the hardware backends are compared. ``cuda`` and ``metal`` both build
-# :class:`SolverGPU`, with a larger read and sweep budget than its defaults.
+# the hardware backends are compared. ``cuda``, ``metal`` and ``gpu`` (either
+# one, whichever the host has) build :class:`SolverGPU`, with a larger read and
+# sweep budget than its defaults.
 # ``quip`` is env-driven (no seed); see the module docstring.
 SOLVERS: dict[str, Callable[..., Solver]] = {
     "cpu": SolverCPU,
     "cuda": partial(SolverGPU, engine="cuda", num_reads=200, num_sweeps=2000),
     "metal": partial(SolverGPU, engine="metal", num_reads=200, num_sweeps=2000),
+    "gpu": partial(SolverGPU, engine="auto", num_reads=200, num_sweeps=2000),
     "dwave": SolverDWave,
     "quip": SolverQuip,
 }
@@ -177,7 +203,7 @@ DEFAULT_SOLVER = "cpu"
 # Solvers whose constructor accepts a `seed`. The classical SA family is
 # seedable for reproducibility; the D-Wave QPU is physical hardware with no
 # seed, so it is deliberately excluded.
-_SEEDED: frozenset[str] = frozenset({"cpu", "cuda", "metal"})
+_SEEDED: frozenset[str] = frozenset({"cpu", "cuda", "metal", "gpu"})
 
 
 def build_solver(name: str, *, seed: int | None = None) -> Solver:
