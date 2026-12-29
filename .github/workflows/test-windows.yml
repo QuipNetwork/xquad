@@ -30,6 +30,13 @@ jobs:
       contents: read
       actions: write
     env:
+      CARGO_HOME: ${{ github.workspace }}/.cargo
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: always
+      CARGO_NET_RETRY: "2"
+      CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+      UV_LINK_MODE: copy
       UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.uv-python
       UV_PYTHON_PREFERENCE: only-managed
