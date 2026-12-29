@@ -55,7 +55,7 @@ from pathlib import Path
 CRATES = ("xqvm", "xqasm")
 PYPI = ("xquad",)
 DOCS = "https://developers.quip.network/docs/xquad/"
-REPO = "https://gitlab.com/quip.network/xquad"
+REPO = "https://github.com/QuipNetwork/xquad"
 
 # Must match scripts/release-summary.sh, which writes it into the tag when
 # the release MR had no summary; scripts/tests/test_release_page.py holds
@@ -173,7 +173,7 @@ def build(version: str, prev: str, summary: str, log: str) -> str:
         "",
         "</details>",
         "",
-        f"**Full diff**: [{prev}...v{version}]({REPO}/-/compare/{prev}...v{version})",
+        f"**Full diff**: [{prev}...v{version}]({REPO}/compare/{prev}...v{version})",
     ]
     page = "\n".join(lines) + "\n"
     leaks = sorted(set(TICKET_ID.findall(page)), key=lambda t: int(t.partition("-")[2]))

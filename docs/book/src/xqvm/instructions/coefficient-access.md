@@ -20,7 +20,7 @@ a freshly allocated `BSMX` sample (no coefficients, only assignments)
 returns the assigned value at that index.
 
 `xquad vm check` accepts the same programs. It did not until QUI-1168:
-[`xqvm/src/checker/reg_type.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/checker/reg_type.rs)
+[`xqvm/src/checker/reg_type.rs`](https://github.com/QuipNetwork/xquad/blob/main/xqvm/src/checker/reg_type.rs)
 grouped the linear trio with the quadratic and constraint opcodes under a
 single check requiring `Model`, so `GETLINE r0` on the program above failed
 with `register r0 at byte 0x0006: expected model, got sample` even though

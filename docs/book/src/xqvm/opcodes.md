@@ -13,11 +13,11 @@
 # Opcode Reference
 
 Concise reference table for every opcode in the XQVM bytecode format.
-Derived directly from [`xqvm/opcodes.yaml`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/opcodes.yaml),
-which is kept in sync with the Rust [`opcodes!` x-macro](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/bytecode/types/table.rs).
+Derived directly from [`xqvm/opcodes.yaml`](https://github.com/QuipNetwork/xquad/blob/main/xqvm/opcodes.yaml),
+which is kept in sync with the Rust [`opcodes!` x-macro](https://github.com/QuipNetwork/xquad/blob/main/xqvm/src/bytecode/types/table.rs).
 
 For the normative bytecode specification, see
-[`spec/xqvm/SPEC.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/SPEC.md).
+[`spec/xqvm/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/SPEC.md).
 
 Columns:
 - **Code** -- wire-encoding byte.

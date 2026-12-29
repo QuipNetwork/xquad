@@ -103,7 +103,7 @@ def test_the_page_has_every_section_in_order() -> None:
         "\n"
         "</details>\n"
         "\n"
-        "**Full diff**: [v1.0.0...v1.1.0](https://gitlab.com/quip.network/xquad/-/compare/v1.0.0...v1.1.0)\n"
+        "**Full diff**: [v1.0.0...v1.1.0](https://github.com/QuipNetwork/xquad/compare/v1.0.0...v1.1.0)\n"
     )
 
 
@@ -163,7 +163,7 @@ def test_a_tag_supplies_the_summary_and_the_previous_release(repo: Path, capsys:
     page = capsys.readouterr().out
     assert page.startswith("The release does a thing.\n\n### Highlights\n\n- one\n\n### Packages\n")
     # The prerelease tag between them is never the previous release.
-    assert page.endswith("[v1.0.0...v1.1.0](https://gitlab.com/quip.network/xquad/-/compare/v1.0.0...v1.1.0)\n")
+    assert page.endswith("[v1.0.0...v1.1.0](https://github.com/QuipNetwork/xquad/compare/v1.0.0...v1.1.0)\n")
 
 
 def test_before_the_tag_the_summary_comes_from_a_file(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:

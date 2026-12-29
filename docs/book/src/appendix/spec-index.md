@@ -16,7 +16,7 @@ files directly.
 
 ## Top Level
 
-- [`spec/README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/README.md)
+- [`spec/README.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/README.md)
   -- index of the three layers below, and the drift policy that ties spec
   to implementation.
 
@@ -25,25 +25,25 @@ files directly.
 Normative for the virtual machine: the instruction set, the wire format,
 and the bytecode checker.
 
-- [`spec/xqvm/README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/README.md)
+- [`spec/xqvm/README.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/README.md)
   -- document index for this layer.
-- [`spec/xqvm/SPEC.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/SPEC.md)
+- [`spec/xqvm/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/SPEC.md)
   -- normative for the machine overview, the three-program architecture,
   the state model, determinism, the type system, and runtime limits.
-- [`spec/xqvm/ISA.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ISA.md)
+- [`spec/xqvm/ISA.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/ISA.md)
   -- normative for the instruction set: notation, per-category opcode
   tables, semantic notes, and reserved opcodes.
-- [`spec/xqvm/HLF.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/HLF.md)
+- [`spec/xqvm/HLF.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/HLF.md)
   -- normative for the high-level constraint expansion formulas: the QUBO
   penalty terms `ONEHOTR`, `ONEHOTC`, `EXCLUDE`, `IMPLIES`, `EQUALITY`,
   `ATLEAST`, `ATLEASTW`, and `REDUCE` inject.
-- [`spec/xqvm/ENCODING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ENCODING.md)
+- [`spec/xqvm/ENCODING.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/ENCODING.md)
   -- normative for both file formats: `.xqasm` assembly syntax and the
   `.xqb` binary encoding, including the XQBC header layout.
-- [`spec/xqvm/CHECKER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/CHECKER.md)
+- [`spec/xqvm/CHECKER.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/CHECKER.md)
   -- normative for the bytecode checker: its phase pipeline and every
   error it can raise.
-- [`spec/xqvm/METERING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/METERING.md)
+- [`spec/xqvm/METERING.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/METERING.md)
   -- normative for step metering: what a step is, the cost constants and
   how they were measured, the per-opcode charge table, the three formulas,
   and the conformance rules for step counts and operand validation order.
@@ -53,19 +53,19 @@ and the bytecode checker.
 Normative for the constraint-programming DSL that compiles a `Problem`
 into the three XQVM programs.
 
-- [`spec/xqcp/README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/README.md)
+- [`spec/xqcp/README.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/README.md)
   -- document index for this layer.
-- [`spec/xqcp/SPEC.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/SPEC.md)
+- [`spec/xqcp/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/SPEC.md)
   -- normative for the DSL overview, the three-program architecture as
   `xqcp` implements it, the problem lifecycle, and the compilation
   contract.
-- [`spec/xqcp/TYPES.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/TYPES.md)
+- [`spec/xqcp/TYPES.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/TYPES.md)
   -- normative for the symbolic value types, the expression tree, the
   operator algebra, and the free functions built on top of it.
-- [`spec/xqcp/CONSTRAINTS.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/CONSTRAINTS.md)
+- [`spec/xqcp/CONSTRAINTS.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/CONSTRAINTS.md)
   -- normative for the constraint taxonomy, each constraint method's
   signature, and its cross-reference into the matching HLF expansion.
-- [`spec/xqcp/COMPILER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/COMPILER.md)
+- [`spec/xqcp/COMPILER.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/COMPILER.md)
   -- normative for the compilation pipeline: encoder/verifier/decoder
   generation, register allocation, and action recording.
 
@@ -73,21 +73,21 @@ into the three XQVM programs.
 
 Normative for the solver-adapter interface between a model and a backend.
 
-- [`spec/xqsa/README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/README.md)
+- [`spec/xqsa/README.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/README.md)
   -- document index for this layer.
-- [`spec/xqsa/SPEC.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/SPEC.md)
+- [`spec/xqsa/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/SPEC.md)
   -- normative for the architecture overview, where solving sits in the
   pipeline, and the plugin model new solvers implement.
-- [`spec/xqsa/INTERFACE.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/INTERFACE.md)
+- [`spec/xqsa/INTERFACE.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/INTERFACE.md)
   -- normative for the `Solver` base class, the `solve()` contract,
   the `SolverResult` type, and parameter-passing conventions.
-- [`spec/xqsa/ENERGY.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/ENERGY.md)
+- [`spec/xqsa/ENERGY.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/ENERGY.md)
   -- normative for the energy computation formula, its precision contract,
   and the sparse representation solvers exchange it in.
-- [`spec/xqsa/DOMAINS.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/DOMAINS.md)
+- [`spec/xqsa/DOMAINS.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/DOMAINS.md)
   -- normative for the domain support matrix, sample encoding, grid
   metadata, and capability negotiation between a model and a solver.
-- [`spec/xqsa/SOLVERS.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/SOLVERS.md)
+- [`spec/xqsa/SOLVERS.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/SOLVERS.md)
   -- normative for the solver registry, its naming convention, algorithm
   families, and the dependency model behind each optional extra.
 
