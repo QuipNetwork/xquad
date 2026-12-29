@@ -14,6 +14,10 @@ env:
   UV_LINK_MODE: copy
   CI_PROJECT_DIR: ${{ github.workspace }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   generated:
     runs-on: [self-hosted, linux, amd64, docker]

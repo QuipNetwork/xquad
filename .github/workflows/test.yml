@@ -25,6 +25,10 @@ env:
   CI_COMMIT_SHA: ${{ github.sha }}
   CI_COMMIT_REF_PROTECTED: ${{ github.ref_protected && 'true' || 'false' }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   rust:
     runs-on: [self-hosted, linux, amd64, docker]

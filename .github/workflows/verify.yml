@@ -33,6 +33,10 @@ env:
   CI_COMMIT_BEFORE_SHA: ${{ github.event.before }}
   CI_PIPELINE_SOURCE: ${{ github.event_name == 'pull_request' && 'merge_request_event' || 'push' }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   rust:
     runs-on: [self-hosted, linux, amd64, docker]

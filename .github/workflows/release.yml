@@ -17,6 +17,10 @@ env:
   CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
   CI_COMMIT_SHA: ${{ github.sha }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   validate:
     runs-on: [self-hosted, linux, amd64, docker]
