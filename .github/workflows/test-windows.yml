@@ -40,10 +40,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Windows Python suite
-        shell: powershell
-        run: |
-          & "$env:PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: cmd
+        run: >-
+          "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+          -NoProfile -NonInteractive -ExecutionPolicy Bypass
+          -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows
       - name: Upload JUnit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
