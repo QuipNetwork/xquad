@@ -1,0 +1,187 @@
+name: Verify
+
+on:
+  workflow_call:
+    inputs:
+      run_substrate_deny:
+        description: Run cargo-deny on the pallet fixture
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  CARGO_HOME: ${{ github.workspace }}/.cargo
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: "2"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  UV_LINK_MODE: copy
+  CI_COMMIT_SHA: ${{ github.sha }}
+  CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+  CI_COMMIT_BRANCH: ${{ github.ref_type == 'branch' && github.ref_name || '' }}
+  CI_COMMIT_REF_NAME: ${{ github.ref_name }}
+  CI_PROJECT_DIR: ${{ github.workspace }}
+  CI_PROJECT_PATH: ${{ github.repository }}
+  CI_COMMIT_REF_PROTECTED: ${{ github.ref_protected && 'true' || 'false' }}
+  CI_MERGE_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+  CI_MERGE_REQUEST_DIFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  CI_MERGE_REQUEST_SOURCE_BRANCH_SHA: ${{ github.event.pull_request.head.sha }}
+  CI_MERGE_REQUEST_SOURCE_BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+  CI_MERGE_REQUEST_IID: ${{ github.event.pull_request.number }}
+  CI_COMMIT_BEFORE_SHA: ${{ github.event.before }}
+  CI_PIPELINE_SOURCE: ${{ github.event_name == 'pull_request' && 'merge_request_event' || 'push' }}
+
+jobs:
+  rust:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 20
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+          tools: all
+      - name: Lint Rust
+        run: make -k lint-rust
+
+  policy:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 15
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+          tools: taplo,cargo-deny,git-cliff
+      - name: Fetch base refs
+        run: |
+          set -euo pipefail
+          git fetch origin +refs/heads/main:refs/remotes/origin/main --quiet
+          git fetch origin +refs/heads/dev:refs/remotes/origin/dev --quiet || true
+      - name: Policy checks
+        run: |
+          set -euo pipefail
+          policy=0
+          title=0
+          make -k lint-policy || policy=1
+          bash scripts/check-mr-title.sh || title=1
+          test "$policy$title" = "00"
+
+  python:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 10
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+      - name: Lint Python
+        run: |
+          set -euo pipefail
+          make -k lint-py
+          make -k fmt-check-py
+          make -k check-uv-lock
+          make -k lint-deny-py
+
+  xqffi:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 30
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+      - name: Check the fresh cdylib, stubs, and cache keys
+        run: make -k check-xqffi-fresh check-stubs check-cache-keys
+
+  substrate-deny:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 20
+    if: >-
+      inputs.run_substrate_deny &&
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+          tools: taplo,cargo-deny
+      - name: Deny the pallet fixture
+        run: make -k lint-deny-fixture

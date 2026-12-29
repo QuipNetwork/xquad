@@ -1,0 +1,54 @@
+name: Windows tests
+
+on:
+  workflow_call:
+    inputs:
+      run_windows:
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  windows:
+    runs-on: [self-hosted, windows, x64, amd64]
+    timeout-minutes: 60
+    concurrency:
+      group: xquad-windows-hopper
+      cancel-in-progress: false
+    if: >-
+      inputs.run_windows &&
+      vars.XQUAD_WINDOWS_SUITE != 'off' &&
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+      actions: write
+    env:
+      UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.uv-python
+      UV_PYTHON_PREFERENCE: only-managed
+      XQUAD_WINDOWS_BUILD_DIR_TOOLS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Windows Python suite
+        shell: powershell
+        run: |
+          & "$env:PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-windows
+          path: junit-windows/
+          if-no-files-found: ignore
+          retention-days: 7

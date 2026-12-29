@@ -1,0 +1,138 @@
+name: Docs
+
+on:
+  workflow_call:
+    secrets:
+      NETLIFY_BUILD_HOOK:
+        required: false
+
+permissions: {}
+
+env:
+  CARGO_HOME: ${{ github.workspace }}/.cargo
+  CARGO_TERM_COLOR: always
+  UV_LINK_MODE: copy
+  CI_PROJECT_DIR: ${{ github.workspace }}
+
+jobs:
+  generated:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 10
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+      - name: Check generated docs
+        run: make -k check-docs-generated
+
+  handwritten:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 10
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Vale
+        run: |
+          set -euo pipefail
+          VALE_VERSION="$(sed -n 's/^VALE_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -n1)"
+          [ -n "$VALE_VERSION" ]
+          curl -fsSL --retry 3 --retry-all-errors -o /tmp/vale.tar.gz \
+            "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          tar -xzf /tmp/vale.tar.gz -C /usr/local/bin vale
+      - name: Check handwritten docs
+        run: make -k check-docs-handwritten
+
+  build:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 15
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+      actions: write
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+          tools: mdbook,mdbook-mermaid
+      - name: Build the book
+        run: |
+          set -euo pipefail
+          make -k build-docs
+          sh scripts/gen-sitemap.sh docs/book/build https://developers.quip.network/docs/xquad > docs/book/build/sitemap.xml
+      - name: Upload the book
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-book
+          path: docs/book/build/
+
+  publish:
+    needs: build
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 10
+    if: >-
+      needs.build.result == 'success' &&
+      github.repository_owner == 'QuipNetwork' &&
+      github.ref_type == 'tag' &&
+      !contains(github.ref_name, '-') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    environment: docs
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the redirect and notify the docs host
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+          PIPELINE_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p public
+          cp .gitlab/pages/_redirects .gitlab/pages/robots.txt public/
+          test -n "$NETLIFY_BUILD_HOOK"
+          curl -fsS -o /dev/null --data "pipeline_id=${PIPELINE_ID}" "$NETLIFY_BUILD_HOOK"
