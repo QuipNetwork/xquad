@@ -40,11 +40,11 @@ docs:generated:
 # Handwritten-docs checks -- book prose/SUMMARY drift, published package
 # README length, and the Vale prose lint -- merged into one job running
 # `make -k check-docs-handwritten` (check-docs-drift check-docs-readme
-# check-docs-prose). All three are alpine-only, need no uv and no mdbook
-# -- unlike docs:generated above, which needs uv to import
-# scripts/_docsgen.py. `cache: []` (via `.alpine`) stays deliberate
-# here, not an oversight: these jobs compile nothing, so downloading
-# the (irrelevant) default cargo cache would be pure waste.
+# check-docs-prose). All three are alpine-only and need no uv -- unlike
+# docs:generated above, which needs it to import scripts/_docsgen.py.
+# `cache: []` (via `.alpine`) stays deliberate here, not an oversight:
+# these jobs compile nothing, so downloading the (irrelevant) default
+# cargo cache would be pure waste.
 #
 # `make` is in APK_PACKAGES because alpine ships neither bash nor make
 # in its base image. The two original checks used to be invoked as `bash

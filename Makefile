@@ -17,10 +17,10 @@
         test-cuda test-qpu test-metal \
         conformance conformance-coverage \
         example-smoke \
-        build-docs regen-docs regen-docs-opcodes regen-docs-examples \
+        regen-docs regen-docs-opcodes regen-docs-examples \
         check-docs-generated check-docs-opcodes check-docs-examples \
-        check-docs-drift check-docs-mermaid check-docs-readme check-docs-prose \
-        serve-docs preview-docs check-docs-portal \
+        check-docs-drift check-docs-readme check-docs-prose \
+        preview-docs check-docs-portal \
         changelog render-changelog changelog-release release-page
 
 all: fmt lint test
@@ -134,8 +134,8 @@ test-rust: test-unit-rs test-integ-rs test-doc conformance-coverage
 # bindings, so it rides the Python job, which has the synced venv.
 test-python: test-py example-smoke
 
-# All three are alpine, handwritten-docs checks -- no uv, no generation, no
-# mdbook. Kept apart from check-docs-generated (which needs uv) so the two
+# All three are alpine, handwritten-docs checks -- no uv, no generation.
+# Kept apart from check-docs-generated (which needs uv) so the two
 # doc-check aggregates map onto CI jobs with different runtime
 # requirements. check-docs-prose adds one binary to that image and no
 # language runtime: Vale is a Go executable fetched by the CI job. Not a
@@ -985,18 +985,6 @@ example-smoke: deps-py
 
 # -- Documentation ----------------------------------------------------------
 
-# `mdbook-mermaid install` writes mermaid.min.js and a mermaid-init.js next
-# to book.toml. We want the first and not the second: its initializer is
-# written against mdBook 0.5.0, whose theme buttons had bare ids, so against
-# our pinned 0.5.2 it throws on every page and diagrams never re-render on a
-# theme switch. book.toml therefore lists the tracked initializer, which also
-# carries the brand palette, and the generated one is simply never
-# referenced. See the header of docs/book/theme/mermaid-init.js.
-build-docs:
-	mdbook-mermaid install docs/book
-	mdbook build docs/book
-	sh scripts/check-mermaid-render.sh
-
 # Both generators (scripts/gen-bytecode-docs.py, scripts/gen-example-docs.py)
 # import only scripts/_docsgen.py and PyYAML -- no project package, so
 # they don't need `uv sync` (which would build xqffi's cdylib through
@@ -1051,18 +1039,6 @@ check-docs-readme:
 check-docs-prose:
 	bash scripts/lint-prose.sh
 
-# Assert that book diagrams actually rendered, rather than trusting the
-# mdbook-mermaid version-skew warning's absence. Needs mdbook and a built
-# docs/book/build, so it stays out of check-docs-handwritten (alpine, no
-# mdbook) and is not a preflight-docs leaf. build-docs runs it inline; this
-# target is for re-checking a book that is already built.
-check-docs-mermaid:
-	sh scripts/check-mermaid-render.sh
-
-serve-docs:
-	mdbook-mermaid install docs/book
-	mdbook serve docs/book --open
-
 # The two targets below run the book in the working tree through the
 # developer portal's own build, at PORTAL_COMMIT. That build is what
 # publishes the book, so its converter decides what a page may contain.
@@ -1108,10 +1084,9 @@ check-docs-portal:
 
 # Generate CHANGELOG.md from git history via git-cliff (cliff.toml).
 # CHANGELOG.md is gitignored: cliff.toml + the conventional-commit log
-# are the in-tree source of truth, the file itself is a build output
-# (like docs/book/). Run locally to preview unreleased notes; CI runs
-# the same target on tag and publishes the result as the GitLab
-# Release description.
+# are the in-tree source of truth, the file itself is a build output.
+# Run locally to preview unreleased notes; CI runs the same target on tag
+# and publishes the result as the GitLab Release description.
 changelog:
 	git-cliff --config cliff.toml --output CHANGELOG.md
 

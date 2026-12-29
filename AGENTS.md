@@ -82,16 +82,13 @@ make conformance-coverage # report which opcodes the vectors reach
 make example-smoke    # run every example on the XQVM, check valid == 1
 
 # Documentation
-make build-docs            # mdbook build
 make regen-docs            # regenerate generated opcode and example book pages
 make check-docs-generated  # assert generated docs match regenerated output
 make check-docs-drift      # guard book prose, SUMMARY.md coverage, and page links
-make check-docs-mermaid    # assert book diagrams rendered (needs make build-docs first)
 make check-docs-readme     # guard published package READMEs against the 100-line limit
 make check-docs-prose      # Vale over the handwritten book pages, at VALE_VERSION in the
                            # Makefile: a vale on PATH at that version, else the release
                            # fetched once into ~/.cache/xquad/vale/<version>/
-make serve-docs            # mdbook serve --open
 make preview-docs          # serve the book as the developer portal renders it, re-synced on save
 make check-docs-portal     # build the book with the pinned portal and run its checks (CI docs:build);
                            # both need Node 22.18+ and the network; PORTAL_DIR=<path> uses another checkout

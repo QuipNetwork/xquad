@@ -36,13 +36,9 @@ certs/
 *.crt
 *.csr
 
-### mdBook ###
-docs/book/build/
-# Written next to book.toml by `mdbook-mermaid install`, which
-# `make build-docs` runs. Anchored on purpose: a slashless pattern matches
-# at any depth, which would also swallow the tracked initializer source at
-# docs/book/theme/mermaid-init.js that book.toml points `additional-js` at.
-# Only mermaid.min.js is used; the generated mermaid-init.js is unreferenced.
+### Book ###
+# Written by `make build-docs` at a tag up to v0.7.x, and left behind on
+# switching back. See the book's Stability page.
 /docs/book/mermaid.min.js
 /docs/book/mermaid-init.js
 

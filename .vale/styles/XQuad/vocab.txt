@@ -70,7 +70,6 @@ overridable
 oversizes
 passthrough
 planck
-preprocessor
 QPU
 QPUs
 qubit

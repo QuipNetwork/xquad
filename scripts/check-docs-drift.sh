@@ -19,7 +19,7 @@
 # Documentation drift guard.
 #
 # Enforces the QUI-853 documentation architecture rule that known-stale
-# legacy prose cannot silently spread through the published mdBook. The guard
+# legacy prose cannot silently spread through the published book. The guard
 # scans book Markdown for pre-rename branding, dead crate paths, the removed
 # `xq` binary name, and jump-table prose, then checks that every book page is
 # listed in SUMMARY.md.
@@ -385,26 +385,23 @@ normalise_path() {
 
 # Relative links between book pages (QUI-1040).
 #
-# mdBook's index preprocessor renames `<dir>/README.md` to `<dir>/index.html`
-# in the output, but in-page relative links are rewritten by swapping `.md` for
-# `.html`. The two rules disagree, so `](concepts/README.md)` renders as
-# `concepts/README.html` -- a file mdBook never generates -- and every such link
-# 404s on the published site. `](concepts/index.md)` resolves on the site but
-# names a file that does not exist in the repository. The trailing-slash
-# directory form `](concepts/)` is the only spelling that works in both places,
-# so it is the one this check requires.
+# A link to a section page is written `](concepts/)`. mdBook, which built the
+# book before the developer portal did, turned `](concepts/README.md)` into a
+# dead `concepts/README.html`, so every page uses the directory form. The portal
+# resolves both, and this check keeps the book to the one spelling.
+# `](concepts/index.md)` names a file that does not exist.
 #
 # The check resolves every link rather than only banning the `README.md` form,
 # because the same pass then catches a mistyped filename or a page renamed
 # without its inbound links, which is the same defect one keystroke earlier.
 #
-# SUMMARY.md is excluded. mdBook resolves its entries against `src/` as source
-# paths rather than as hrefs, so `README.md` is correct there and the build
-# fails without it; `check_summary_coverage` is what validates that file.
+# SUMMARY.md is excluded. Its entries are source paths under `src/`, so
+# `README.md` is correct there and the portal's build fails without it;
+# `check_summary_coverage` is what validates that file.
 #
-# Deliberately a source-text check and not a build-output one: `lint:docs-drift`
-# runs on alpine:3 with no Rust toolchain and no mdBook, and walking the source
-# catches this class without a build.
+# Deliberately a source-text check and not a build-output one:
+# `docs:handwritten` runs on alpine with no Node and no portal checkout, and
+# walking the source catches this class without a build.
 check_page_links() {
     local failed=0
     local file rel rel_page page_dir line lineno rest link target suggestion resolved abspath
@@ -449,7 +446,7 @@ check_page_links() {
                         case "${suggestion}" in
                             "" | "#"*) suggestion="./${suggestion}" ;;
                         esac
-                        echo "error: page-link: ${rel}:${lineno}: ${link} renders to README.html, which mdBook never generates; use the directory form ${suggestion}" >&2
+                        echo "error: page-link: ${rel}:${lineno}: ${link} names a section's README.md; use the directory form ${suggestion}" >&2
                         continue
                         ;;
                 esac
@@ -578,7 +575,7 @@ check_defect_blocks() {
                 *)
                     if [[ "${expect_quote}" -eq 1 ]]; then
                         # A blank line between the marker and its blockquote is
-                        # still a detached marker: mdBook renders the two apart.
+                        # still a detached marker.
                         validate_defect_block "${rel}" "${block_start}" "${block_ticket}" "" || failed=1
                         block_ticket=""
                         expect_quote=0
