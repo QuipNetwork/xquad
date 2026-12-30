@@ -1113,7 +1113,7 @@ check-branch-containment:
 	bash scripts/check-branch-containment.sh
 
 # Wraps scripts/check-main-direct-push.sh, which fails a push to main
-# that lands anything other than a merge request's merge commit or a
+# that lands anything other than a pull request's merge commit or a
 # version-only bump (docs/guide/gitflow-protocol.md). Judges nothing off
 # main. To judge a range by hand:
 #   bash scripts/check-main-direct-push.sh v0.4.0..origin/main

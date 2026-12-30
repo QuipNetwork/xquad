@@ -260,6 +260,21 @@ def test_landed_mode_passes_a_good_squash_commit(repo: Path) -> None:
     assert "1 checked, 1 merge commit(s) skipped, 0 failed" in result.stdout
 
 
+def test_landed_mode_skips_a_github_merge_commit(repo: Path) -> None:
+    """GitHub's merge subject is skipped; the branch commits behind it are still checked."""
+    before = git(repo, "rev-parse", "main")
+    git(repo, "checkout", "-q", "-b", "feature")
+    commit(repo, "feat(xqvm): add an opcode")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "--no-ff", "-q", "-m", "Merge pull request #17 from QuipNetwork/feature", "feature")
+    set_origin_main(repo)
+
+    result = run_guard(repo, CI_COMMIT_BRANCH="main", CI_COMMIT_BEFORE_SHA=before)
+
+    assert result.returncode == 0, result.stderr
+    assert "1 checked, 1 merge commit(s) skipped, 0 failed" in result.stdout
+
+
 def test_landed_mode_checks_every_commit_of_a_direct_push(repo: Path) -> None:
     """A three-commit push to `main` must not be cut to its tip."""
     before = git(repo, "rev-parse", "main")

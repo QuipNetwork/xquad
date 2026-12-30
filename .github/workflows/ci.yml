@@ -367,8 +367,10 @@ jobs:
           [ -n "$MATURIN_VERSION" ]
           uv tool install "maturin==${MATURIN_VERSION}" --with-requirements /dev/null --with ziglang==0.17.1
           uv tool install 'twine>=6.1'
-          echo "${HOME}/.local/share/uv/tools/maturin/bin" >> "$GITHUB_PATH"
+          # Later GITHUB_PATH entries win. maturin goes last: cargo-zigbuild runs
+          # `python3 -m ziglang`, and only maturin's environment has ziglang.
           echo "${HOME}/.local/share/uv/tools/twine/bin" >> "$GITHUB_PATH"
+          echo "${HOME}/.local/share/uv/tools/maturin/bin" >> "$GITHUB_PATH"
           export PATH="${HOME}/.local/share/uv/tools/maturin/bin:${HOME}/.local/share/uv/tools/twine/bin:${PATH}"
           bash scripts/install-cargo-tools.sh --only cargo-zigbuild
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
@@ -516,8 +518,10 @@ jobs:
           [ -n "$MATURIN_VERSION" ]
           uv tool install "maturin==${MATURIN_VERSION}" --with-requirements /dev/null --with ziglang==0.17.1
           uv tool install 'twine>=6.1'
-          echo "${HOME}/.local/share/uv/tools/maturin/bin" >> "$GITHUB_PATH"
+          # Later GITHUB_PATH entries win. maturin goes last: cargo-zigbuild runs
+          # `python3 -m ziglang`, and only maturin's environment has ziglang.
           echo "${HOME}/.local/share/uv/tools/twine/bin" >> "$GITHUB_PATH"
+          echo "${HOME}/.local/share/uv/tools/maturin/bin" >> "$GITHUB_PATH"
           export PATH="${HOME}/.local/share/uv/tools/maturin/bin:${HOME}/.local/share/uv/tools/twine/bin:${PATH}"
           bash scripts/install-cargo-tools.sh --only cargo-zigbuild
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
