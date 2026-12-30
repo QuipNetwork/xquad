@@ -14,9 +14,12 @@ jobs:
   windows:
     runs-on: [self-hosted, windows, x64, amd64]
     timeout-minutes: 60
+    # One run at a time on the one Windows machine. `queue: max` makes the
+    # others wait; by default GitHub cancels all but the newest waiting run.
     concurrency:
       group: xquad-windows-hopper
       cancel-in-progress: false
+      queue: max
     if: >-
       inputs.run_windows &&
       vars.XQUAD_WINDOWS_SUITE != 'off' &&

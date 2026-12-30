@@ -4,3 +4,8 @@ self-hosted-runner:
     - docker
     - cuda
     - macOS
+paths:
+  .github/workflows/test-windows.yml:
+    ignore:
+      # GitHub documents `concurrency.queue`; actionlint 1.7.12 does not know it.
+      - 'unexpected key "queue" for "concurrency" section'
