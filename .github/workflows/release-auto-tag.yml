@@ -1,7 +1,8 @@
 name: Release auto-tag
 
-# Push to main only. A merged release/vX.Y.Z branch becomes an annotated tag.
-# This job does not run scripts/auto-tag-release.sh. That script calls GitLab.
+# Push to main only. A merged release/vX.Y.Z branch becomes an annotated tag,
+# and ci.yml is started on it. scripts/tag-release.py says why the tag alone
+# is not enough.
 on:
   push:
     branches: [main]
@@ -24,6 +25,7 @@ jobs:
        github.event.pull_request.head.repo.full_name == null ||
        github.event.pull_request.head.repo.full_name == '')
     permissions:
+      actions: write
       contents: write
       pull-requests: read
     steps:
@@ -31,83 +33,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tag a merged release branch
+      - name: Tag a merged release and start its pipeline
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os, re, sys, urllib.error, urllib.request
-
-          token = os.environ["GH_TOKEN"]
-          repo = os.environ["REPO"]
-          sha = os.environ["SHA"]
-          pattern = re.compile(r"^release/v(\d+\.\d+\.\d+)$")
-
-          def request(method, url, body=None):
-              data = None if body is None else json.dumps(body).encode()
-              req = urllib.request.Request(url, data=data, method=method)
-              req.add_header("Authorization", "Bearer " + token)
-              req.add_header("Accept", "application/vnd.github+json")
-              req.add_header("X-GitHub-Api-Version", "2022-11-28")
-              if body is not None:
-                  req.add_header("Content-Type", "application/json")
-              try:
-                  with urllib.request.urlopen(req) as resp:
-                      raw = resp.read().decode()
-                      return resp.status, json.loads(raw) if raw else None
-              except urllib.error.HTTPError as exc:
-                  if exc.code == 404:
-                      return 404, None
-                  detail = exc.read().decode(errors="replace")[:200]
-                  print(f"GitHub API {method} failed with HTTP {exc.code}: {detail}", file=sys.stderr)
-                  sys.exit(1)
-
-          code, pulls = request(
-              "GET", f"https://api.github.com/repos/{repo}/commits/{sha}/pulls"
-          )
-          if code != 200 or not isinstance(pulls, list):
-              print("Could not list pull requests for this commit.")
-              sys.exit(1)
-
-          chosen = None
-          for pull in pulls:
-              head = (pull.get("head") or {}).get("ref") or ""
-              match = pattern.match(head)
-              if match and pull.get("merged_at"):
-                  chosen = (match.group(1), pull)
-                  break
-          if chosen is None:
-              print("No merged release branch for this commit.")
-              sys.exit(0)
-
-          version, pull = chosen
-          tag = "v" + version
-          code, _existing = request(
-              "GET", f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}"
-          )
-          if code == 200:
-              print(f"Tag {tag} already exists.")
-              sys.exit(0)
-
-          message = pull.get("body") or pull.get("title") or tag
-          code, tag_object = request(
-              "POST",
-              f"https://api.github.com/repos/{repo}/git/tags",
-              {"tag": tag, "message": message, "object": sha, "type": "commit"},
-          )
-          if code not in (200, 201) or not tag_object or "sha" not in tag_object:
-              print("GitHub did not return an annotated tag object.")
-              sys.exit(1)
-          code, _ref = request(
-              "POST",
-              f"https://api.github.com/repos/{repo}/git/refs",
-              {"ref": "refs/tags/" + tag, "sha": tag_object["sha"]},
-          )
-          if code not in (200, 201):
-              print(f"GitHub did not create refs/tags/{tag}.")
-              sys.exit(1)
-          print(f"Created tag {tag}.")
-          PY
+        run: python3 scripts/tag-release.py
