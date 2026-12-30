@@ -1,0 +1,25 @@
+; growth_step_charge_beats_the_size_check: a constraint checks the size it
+; grows a model to after both of its charges, so a step budget that cannot
+; pay the expansion raises StepLimitExceeded before a grown size past the
+; maximum raises InvalidAllocation.
+;
+; The program is equality_index_past_the_maximum's: index 4294967295 grows
+; the model to 2^32 variables, one past MAX_ALLOCATION_SIZE, and the 64 GiB
+; budget pays the 34359738360-byte growth charge. Under the default step
+; budget the size check then raises InvalidAllocation. Here ten
+; instructions before EQUALITY plus its BASE_STEPS spend the step budget
+; of 11 exactly, and the expansion over one term costs
+; equality_expansion_steps(1) = 13, so the step charge refuses first.
+
+PUSH 1
+BQMX r0
+VECI r1
+VECI r2
+PUSH 4294967295
+VECPUSH r1       ; indices = [4294967295]
+PUSH 1
+VECPUSH r2       ; coeffs = [1]
+PUSH 1           ; target
+PUSH 1           ; penalty; 10 steps
+EQUALITY r0 r1 r2
+HALT

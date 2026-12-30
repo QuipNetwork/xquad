@@ -24,7 +24,7 @@
 )]
 
 use xqvm::bytecode::{InstructionBuilder, Register};
-use xqvm::{Domain, Error, Instruction, RegVal, Vm};
+use xqvm::{Domain, Error, Instruction, RegVal, StackEffect, Vm};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -343,7 +343,7 @@ fn push_pop() {
     let vm = run(|b| {
         b.emit_push(42).emit_pop().emit_halt();
     });
-    assert!(vm.stack().is_empty());
+    assert_eq!(vm.stack(), []);
 }
 
 #[test]
@@ -489,8 +489,8 @@ fn range_loop_zero_count_skips_body() {
 #[test]
 fn range_checks_its_exclusive_bound() {
     // `end = start + count` was a `wrapping_add`, so this program ran one
-    // iteration here and three on xqvm_py, with different register contents
-    // and different step counts -- and step count is metering on a chain
+    // iteration where exact integer arithmetic runs three, with different
+    // register contents and different step counts -- and step count is metering on a chain
     // that prices per step. `SPEC.md` ranges its overflow rule over every
     // i64 operation the VM performs on a program's behalf; loop control is
     // not carved out of it.
@@ -541,8 +541,8 @@ fn slack_checks_its_index_arithmetic() {
     // `vec.push(start_index + i)` was bare. `start_index` comes straight off
     // the value stack, so the second iteration leaves the range: the program
     // charges 64 bytes and passes at any default budget, then panics under
-    // `ci-test`, wraps under `release`, and stored 2^63 on xqvm_py. No
-    // vector was anywhere near the boundary.
+    // `ci-test` and wraps under `release`. No vector was anywhere near the
+    // boundary.
     let err = run_err(|b| {
         b.emit_vec_i(Register(0));
         b.emit_vec_i(Register(1));
@@ -733,7 +733,7 @@ fn iter_skips_an_inverted_range() {
 
 #[test]
 fn iter_resolves_its_register_before_it_skips() {
-    // `ITER` carries a `read` effect on its register that the verifier's
+    // `ITER` carries a `read` effect on its register that the checker's
     // static type system depends on, so an empty slice does not excuse the
     // VM from resolving the register: an `ITER` whose register does not hold
     // a vec raises whether or not the body would have run. Returning
@@ -756,13 +756,11 @@ fn iter_over_an_unset_register_raises_even_when_the_slice_is_empty() {
     // `Unset` is what a register holds before anything writes it, so this is
     // the shortest program in the class.
     //
-    // The identity is `UnsetRegister`, not `RegisterType`: the two are
-    // distinct faults -- `UnsetRegister` is what `xqvm_py`'s
-    // `RegisterNotFound` maps onto and `RegisterType` is what its
-    // `TypeMismatch` maps onto -- so folding "never written" into the type
-    // arm made this program fault `TYPE_MISMATCH` here and `UNSET_REGISTER`
-    // on the Python VM. Pinned across implementations by the
-    // `iter_unset_register` conformance vector.
+    // The identity is `UnsetRegister`, not `RegisterType`: SPEC.md's Faults
+    // table names them as distinct faults -- `UnsetRegister` for a register
+    // never written, `TypeMismatch` for the wrong kind -- so folding "never
+    // written" into the type arm reported the wrong one. Also pinned by the
+    // `iter_unset_register` vector.
     let err = run_err(|b| {
         b.emit_push(0).emit_push(0).emit_iter(Register(3));
         b.emit_next().emit_halt();
@@ -976,8 +974,8 @@ fn getline_absent_returns_zero() {
 // The linear trio has always bounded its index against the register's
 // declared size; the quadratic trio and the two pairwise constraints only
 // rejected negatives, so any non-negative i64 was accepted and the write
-// landed in the sparse map. `xqvm_py` bounded all of them, so every program
-// below used to halt clean here and raise there.
+// landed in the sparse map. The spec bounds all of them, so every program
+// below used to halt clean where it must raise.
 //
 // Read and write are bounded alike: `GETQUAD` returning 0 for an index the
 // matching `SETQUAD` refuses would leave one family disagreeing with itself
@@ -1225,10 +1223,9 @@ fn energy_spin_ising_all_minus_one() {
 
 #[test]
 fn energy_rejects_model_in_sample_slot() {
-    // Both slots hold a Model; ENERGY must reject because xq-py requires
-    // the second register to hold an XQMX in SAMPLE mode (which xq-rs
-    // models as RegVal::Sample). The shortcut that allowed Model-as-sample
-    // was removed in QUI-410.
+    // Both slots hold a Model; ENERGY must reject because `spec/xqvm/ISA.md`
+    // (`ENERGY`) requires a Sample in the second register. The shortcut that
+    // allowed Model-as-sample was removed in QUI-410.
     let err = run_err(|b| {
         b.emit_push(2).emit_bqmx(Register(0));
         b.emit_push(2).emit_bqmx(Register(1));
@@ -1358,9 +1355,9 @@ fn idx_triu_checks_its_intermediate_product() {
 fn idx_triu_does_not_require_ordered_operands() {
     // The mnemonic's doc string claimed `(i <= j)` as a caller precondition
     // long after the handler started swapping the pair itself, in the opcode
-    // table, in `conformance/opcodes.yaml` and on two generated pages that
-    // ship with the crate. Neither ordering is a precondition, and negative
-    // operands are admissible: the consuming opcode bounds-checks the index.
+    // table, in `opcodes.yaml` and on two generated pages that ship with the
+    // crate. Neither ordering is a precondition, and negative operands are
+    // admissible: the consuming opcode bounds-checks the index.
     let ordered = run(|b| {
         b.emit_push(1).emit_push(3).emit_idx_triu().emit_halt();
     });
@@ -1451,21 +1448,6 @@ fn zero_step_limit_executes_nothing() {
 }
 
 #[test]
-fn a_zero_step_limit_completes_an_empty_program() {
-    // The other half of the exact-limit rule: zero steps is enough for a
-    // program that needs zero steps. The success case is pinned here rather
-    // than as a conformance vector because `xquad/tests/test_step_parity.py`
-    // asserts `rust_steps > 0` for every vector it replays.
-    let bytecode = InstructionBuilder::new().build().expect("builder build");
-
-    let mut vm = Vm::new();
-    vm.set_step_limit(0);
-    vm.run(&bytecode)
-        .expect("an empty program needs no steps to complete");
-    assert_eq!(vm.steps(), 0);
-}
-
-#[test]
 fn unlimited_steps_runs_to_completion() {
     // Opting out of the bound is still possible, but it has to be said aloud.
     let mut b = InstructionBuilder::new();
@@ -1495,7 +1477,7 @@ fn step_limit_equal_to_instruction_count_succeeds() {
     // Three instructions and no HALT: the program ends by running off the
     // end of the stream after executing exactly three instructions. The
     // limit bounds instructions executed, so the end-of-stream probe is
-    // neither charged nor counted -- the Python VM's loop shape.
+    // neither charged nor counted.
     let mut b = InstructionBuilder::new();
     b.emit_push(1).emit_push(2).emit_add();
     let bytecode = b.build().unwrap();
@@ -1539,11 +1521,11 @@ fn invalid_shift_too_large() {
 
 #[test]
 fn invalid_shift_covers_shr_as_well_as_shl() {
-    // SHR had no fault coverage on either implementation, and it is the
-    // starker half of the divergence this pins: Python's `8 >> 64` is 0,
-    // well inside the i64 range, so it never reached any check and the
-    // program completed where Rust raised. No overflow is involved, so the
-    // arithmetic sweep could not have found it.
+    // SHR had no fault coverage, and it is the starker half of what this
+    // pins: `8 >> 64` on unbounded integers is 0, well inside the i64
+    // range, so no range check would ever see it; only the shift-amount
+    // check raises. No overflow is involved, so the arithmetic sweep could
+    // not have found it.
     let negative = run_err(|b| {
         b.emit_push(8).emit_push(-1).emit_shr().emit_halt();
     });
@@ -1617,6 +1599,147 @@ fn index_out_of_bounds_vec_get() {
         b.emit_halt();
     });
     assert!(matches!(err, Error::IndexOutOfBounds { .. }));
+}
+
+#[test]
+fn jump_to_an_undefined_label_raises_invalid_label() {
+    // `xqasm` refuses to assemble a jump to a label no `TARGET` defines, so
+    // no vector can reach this; raw bytecode can. SPEC.md's Faults table:
+    // `InvalidLabel` when a jump's label is absent from the jump table.
+    let program = xqvm::Program::new(vec![0x01, 9, 0xFF]); // JUMP1 9; HALT
+    let err = Vm::new().run(&program).expect_err("expected error");
+    assert!(
+        matches!(err, Error::InvalidLabel { label: 9, .. }),
+        "expected InvalidLabel, got {err:?}"
+    );
+}
+
+/// Every opcode that names a register and also pops, with its registers
+/// numbered from r0.
+fn register_and_pop_instructions() -> [Instruction; 22] {
+    let reg = Register(0);
+    let (model, indices, coeffs) = (Register(0), Register(1), Register(2));
+    [
+        Instruction::VecPush { reg },
+        Instruction::VecGet { reg },
+        Instruction::VecSet { reg },
+        Instruction::GetLine { reg },
+        Instruction::SetLine { reg },
+        Instruction::AddLine { reg },
+        Instruction::GetQuad { reg },
+        Instruction::SetQuad { reg },
+        Instruction::AddQuad { reg },
+        Instruction::Resize { reg },
+        Instruction::RowFind { reg },
+        Instruction::ColFind { reg },
+        Instruction::RowSum { reg },
+        Instruction::ColSum { reg },
+        Instruction::OneHotR { reg },
+        Instruction::OneHotC { reg },
+        Instruction::Exclude { reg },
+        Instruction::Implies { reg },
+        Instruction::Equality {
+            model,
+            indices,
+            coeffs,
+        },
+        Instruction::AtLeast { model, indices },
+        Instruction::AtLeastW {
+            model,
+            indices,
+            coeffs,
+        },
+        Instruction::Reduce { model },
+    ]
+}
+
+/// Run `instr` with an int in r0..r2 and `pushes` values on the stack.
+fn run_on_int_registers(instr: Instruction, pushes: u8) -> Error {
+    run_err(|b| {
+        for r in 0..3 {
+            b.emit_push(5).emit_stow(Register(r));
+        }
+        for _ in 0..pushes {
+            b.emit_push(1);
+        }
+        b.emit(instr).emit_halt();
+    })
+}
+
+#[test]
+fn stack_underflow_beats_a_wrong_typed_register() {
+    // SPEC.md's error precedence: operand pops come first, then the
+    // allocation charge, then type and range validation. With one operand
+    // too few, every register-naming opcode that pops raises StackUnderflow,
+    // though its int register would also have been rejected. The vectors
+    // pin one opcode per family (`*_short_stack_int_register`); this covers
+    // all twenty-two.
+    for instr in register_and_pop_instructions() {
+        let StackEffect::Fixed { pops, .. } = instr.stack_effect() else {
+            panic!("{} has no fixed pop count", instr.mnemonic());
+        };
+        let err = run_on_int_registers(instr, pops - 1);
+        assert!(
+            matches!(err, Error::StackUnderflow { .. }),
+            "{}: expected StackUnderflow, got {err:?}",
+            instr.mnemonic()
+        );
+        // With the stack full the same program reaches the type check, or
+        // the charge ahead of it: the pops moved first, the check remains.
+        let err = run_on_int_registers(instr, pops);
+        assert!(
+            matches!(
+                err,
+                Error::RegisterType { .. } | Error::MemoryLimitExceeded { .. }
+            ),
+            "{}: expected RegisterType, got {err:?}",
+            instr.mnemonic()
+        );
+    }
+}
+
+#[test]
+fn energy_reports_its_model_register_before_its_sample_register() {
+    // METERING.md (Conformance): ENERGY validates its model register
+    // completely before it looks at its sample register. With a sample in
+    // r0 and an int in r1 both are ill-typed; the fault belongs to r0.
+    let err = run_err(|b| {
+        b.emit_push(4).emit_bsmx(Register(0));
+        b.emit_push(5).emit_stow(Register(1));
+        b.emit_energy(Register(0), Register(1)).emit_halt();
+    });
+    assert!(
+        matches!(err, Error::RegisterType { reg: 0, .. }),
+        "expected RegisterType on r0, got {err:?}"
+    );
+}
+
+#[test]
+fn equality_family_reports_its_indices_register_before_its_model() {
+    // EQUALITY, ATLEAST and ATLEASTW read their vec operands before they
+    // discriminate the model register. With ints in every register, the
+    // fault names r1 (indices), not r0 (model).
+    let (model, indices, coeffs) = (Register(0), Register(1), Register(2));
+    for instr in [
+        Instruction::Equality {
+            model,
+            indices,
+            coeffs,
+        },
+        Instruction::AtLeast { model, indices },
+        Instruction::AtLeastW {
+            model,
+            indices,
+            coeffs,
+        },
+    ] {
+        let err = run_on_int_registers(instr, 2);
+        assert!(
+            matches!(err, Error::RegisterType { reg: 1, .. }),
+            "{}: expected RegisterType on r1, got {err:?}",
+            instr.mnemonic()
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1726,7 +1849,7 @@ fn reset_clears_state() {
     vm.run(&bytecode).unwrap();
     assert_eq!(vm.stack(), &[99]);
     vm.reset();
-    assert!(vm.stack().is_empty());
+    assert_eq!(vm.stack(), []);
 }
 
 #[test]
@@ -2053,6 +2176,74 @@ fn row_find_and_col_find() {
     assert_eq!(vm.stack(), &[1, 1]);
 }
 
+#[test]
+fn row_find_and_col_find_on_a_non_square_grid() {
+    // A 2x3 grid holding 10 + its flat index:
+    //   row 0: 10 11 12
+    //   row 1: 13 14 15
+    // On a square grid a row walked with a column's stride, or the reverse,
+    // can land on the right cell by coincidence; here it cannot.
+    let vm = run(|b| {
+        b.emit_push(6).emit_bqmx(Register(0));
+        b.emit_push(2).emit_push(3).emit_resize(Register(0));
+        for k in 0..6 {
+            b.emit_push(k).emit_push(10 + k).emit_set_line(Register(0));
+        }
+        b.emit_push(1).emit_push(14).emit_row_find(Register(0));
+        b.emit_push(1).emit_push(10).emit_row_find(Register(0));
+        b.emit_push(2).emit_push(15).emit_col_find(Register(0));
+        b.emit_push(1).emit_push(11).emit_col_find(Register(0));
+        b.emit_halt();
+    });
+    assert_eq!(vm.stack(), &[1, -1, 1, 0]);
+}
+
+#[test]
+fn row_find_row_out_of_range_raises() {
+    // Row 2 of a 2x3 grid does not exist but is a valid column, so this is
+    // the case that passes if the row is checked against the wrong axis.
+    // Before QUI-1165 nothing in the repository covered ROWFIND's check.
+    let err = run_err(|b| {
+        b.emit_push(6).emit_bsmx(Register(0));
+        b.emit_push(2).emit_push(3).emit_resize(Register(0));
+        b.emit_push(2).emit_push(1).emit_row_find(Register(0));
+        b.emit_halt();
+    });
+    assert!(
+        matches!(
+            err,
+            Error::IndexOutOfBounds {
+                index: 2,
+                len: 2,
+                ..
+            }
+        ),
+        "expected IndexOutOfBounds, got {err:?}"
+    );
+}
+
+#[test]
+fn col_find_col_out_of_range_on_a_non_square_grid_raises() {
+    // The mirror: column 2 of a 3x2 grid does not exist but is a valid row.
+    let err = run_err(|b| {
+        b.emit_push(6).emit_bsmx(Register(0));
+        b.emit_push(3).emit_push(2).emit_resize(Register(0));
+        b.emit_push(2).emit_push(1).emit_col_find(Register(0));
+        b.emit_halt();
+    });
+    assert!(
+        matches!(
+            err,
+            Error::IndexOutOfBounds {
+                index: 2,
+                len: 2,
+                ..
+            }
+        ),
+        "expected IndexOutOfBounds, got {err:?}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // New opcodes added in spec migration
 // ---------------------------------------------------------------------------
@@ -2077,7 +2268,7 @@ fn sclr_clears_entire_stack() {
             .emit_sclr()
             .emit_halt();
     });
-    assert!(vm.stack().is_empty());
+    assert_eq!(vm.stack(), []);
 }
 
 #[test]
@@ -2203,8 +2394,9 @@ fn one_hot_r_row_out_of_range_raises() {
     // The only row of a 1x4 grid is row 0. Row 2^62 used to pass
     // `usize::try_from` untouched, and `usize_row * cols` then wrapped to
     // exactly 0 -- so `release` wrote a clean-looking one-hot constraint onto
-    // row 0 and halted successfully while `ci-test` panicked and `xqvm_py`
-    // raised. Three answers to one nine-instruction program.
+    // row 0 and halted successfully while `ci-test` panicked. Two answers to
+    // one nine-instruction program, and neither was the `IndexOutOfBounds`
+    // the spec requires.
     let err = run_err(|b| {
         b.emit_push(4).emit_bqmx(Register(0));
         b.emit_push(1).emit_push(4).emit_resize(Register(0));
@@ -2228,7 +2420,7 @@ fn one_hot_r_row_at_grid_extent_raises() {
     // column count, so this pins the extent that is actually addressed rather
     // than merely rejecting a large number: checking row 2 against the column
     // count would accept it, and against a square grid, or a row larger than
-    // both extents, the two are indistinguishable. `grid_row_index` is what
+    // both extents, the two are indistinguishable. `GridShape::row` is what
     // picks the axis, so this is the case that fails if it picks the wrong one.
     let err = run_err(|b| {
         b.emit_push(4).emit_bqmx(Register(0));
@@ -2246,7 +2438,7 @@ fn one_hot_r_row_at_grid_extent_raises() {
 fn one_hot_c_col_at_grid_extent_raises() {
     // The mirror: a 4x1 grid whose only valid column is 0, with column 2
     // inside the row count, so checking against the row count would accept it.
-    // `grid_col_index` picks the axis; this is the case that fails if it picks
+    // `GridShape::column` picks the axis; this is the case that fails if it picks
     // the wrong one.
     //
     // A column cannot wrap the way a row can -- nothing multiplies by it --
@@ -2390,9 +2582,9 @@ fn a_size_past_the_maximum_is_not_an_allocation_at_any_budget() {
     // the size itself to be judged.
     //
     // Before the maximum, that judgement was the `usize` conversion, so the
-    // same three instructions gave three answers: `InvalidAllocation` on
-    // wasm32 where `usize` is 32 bits, a sparse model on a 64-bit host, and
-    // a sparse model in `xqvm_py`, whose integers never narrow. wasm32 is
+    // same three instructions gave two answers: `InvalidAllocation` on
+    // wasm32 where `usize` is 32 bits, and a sparse model on a 64-bit host.
+    // wasm32 is
     // the target the pallet executes in, so the split ran between a chain
     // node and every other machine replaying the same bytecode.
     //
@@ -2485,8 +2677,7 @@ fn an_equality_index_past_the_maximum_is_not_an_allocation() {
     // It used to be narrowed with `usize::try_from(..).ok()` and a failure
     // collapsed it to zero. On wasm32 an index past a 32-bit width therefore
     // charged nothing and fell through to `IndexOutOfBounds`, while a 64-bit
-    // host and `xqvm_py` charged the full growth and raised
-    // `MemoryLimitExceeded`. That split was reachable at the shipped default
+    // host charged the full growth and raised `MemoryLimitExceeded`. That split was reachable at the shipped default
     // budget, unlike the allocator operand's, which needs a host to raise the
     // budget past 32 GiB first.
     //
@@ -2802,6 +2993,29 @@ fn one_hot_r_over_a_huge_grid_is_rejected() {
     );
 }
 
+#[test]
+fn one_hot_c_over_a_huge_grid_is_rejected() {
+    // The mirror on a 4096 x 1 grid: ONEHOTC expands O(rows^2) terms, and
+    // its charge is sized from `rows` by hand before the grid is checked, so
+    // this is the case that fails if it reads `cols` instead.
+    let (vm, result) = run_with_memory_limit(1 << 20, |b| {
+        b.emit_push(4096).emit_bqmx(Register(0));
+        b.emit_push(4096).emit_push(1).emit_resize(Register(0));
+        b.emit_push(0).emit_push(1).emit_one_hot_c(Register(0));
+        b.emit_halt();
+    });
+    assert!(matches!(
+        result.expect_err("expected the expansion to exceed the budget"),
+        Error::MemoryLimitExceeded { .. }
+    ));
+    assert_eq!(
+        vm.memory_used(),
+        4096 * 8,
+        "the allocation is charged and the expansion is not, so nothing past \
+         the 4096 declared variables was spent"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // RESIZE extent bound
 // ---------------------------------------------------------------------------
@@ -2880,12 +3094,12 @@ fn resize_bounds_a_sample_by_its_value_count() {
 
 #[test]
 fn a_host_supplied_grid_with_an_unaddressable_extent_is_rejected() {
-    // `RESIZE` cannot produce `rows * cols` overflow any more, but a host can
-    // install a register directly -- `xqffi` exposes both extents to Python
-    // unvalidated -- so `grid_axis_index`'s addressability arm is still the
-    // guard that keeps `usize_row * cols` in the read-only grid handlers from
-    // overflowing. Deleting it turns this case into a `ci-test` panic and a
-    // `release` wrap. QUI-1164 tracks validating the boundary itself.
+    // `RESIZE` cannot produce `rows * cols` overflow any more, and `xqffi`
+    // rejects it at construction (QUI-1164), but `rows` and `cols` are public
+    // fields, so a Rust embedder can still install one directly. That keeps
+    // the addressability check in `GridShape::line_index` the guard that stops
+    // `GridLine::cells` in the read-only grid handlers from overflowing.
+    // Deleting it turns this case into a `ci-test` panic and a `release` wrap.
     let mut model = xqvm::XqmxModel::new(Domain::Binary, 4);
     model.rows = usize::MAX / 2;
     model.cols = 8;
@@ -2912,12 +3126,13 @@ fn a_host_supplied_grid_wider_than_the_model_is_rejected_before_it_is_written() 
     // index 3 is a variable the model declared.
     //
     // `RESIZE` bounds `rows * cols <= size`, so no bytecode can build this
-    // model; a host installing one directly can (QUI-1164). ONEHOTR then
-    // *writes*, and `XqmxModel::add_linear`/`add_quad` grow a sparse map with
+    // model, and `xqffi` refuses to (QUI-1164); a Rust embedder installing
+    // one directly still can. ONEHOTR then *writes*, and
+    // `XqmxModel::checked_add_linear`/`checked_add_quad` grow a sparse map with
     // no bound of their own, so without the `size` half of the check the VM
     // would mint `linear[4]`, `linear[5]` and the pairs among them out of
-    // nothing and halt successfully -- a model that solves cleanly and
-    // answers wrongly, which is the failure QUI-1107 exists to remove.
+    // nothing and halt successfully -- a model that solves cleanly and answers
+    // wrongly, which is the failure QUI-1107 exists to remove.
     let mut model = xqvm::XqmxModel::new(Domain::Binary, 4);
     model.rows = 2;
     model.cols = 3;
@@ -3243,7 +3458,7 @@ fn input_beyond_the_budget_copies_nothing() {
 //
 // The rates are normative and target-independent. Deriving one from
 // `size_of::<usize>()` or `size_of::<XqmxModel>()` makes the deployed wasm32
-// VM enforce a schedule that `xqvm_py`, the published documentation and this
+// VM enforce a schedule that the spec, the published documentation and this
 // crate's own 64-bit build all disagree with. These tests pin each rate as a
 // number, so a derivation reintroduced on any target fails here rather than
 // on chain.
@@ -3304,8 +3519,8 @@ fn an_iter_over_a_model_vec_charges_what_each_model_holds() {
     // header plus entries while `regval_bytes` -- what `OUTPUT` and `INPUT`
     // charge -- billed the declared size at VARIABLE_BYTES plus entries, so
     // the same model cost a different number of bytes depending on which
-    // opcode copied it, and the header rate had no xqvm_py counterpart at
-    // all. Both paths now go through `model_bytes`.
+    // opcode copied it, and the header rate had no counterpart in the spec
+    // at all. Both paths now go through `model_bytes`.
     let mut model = xqvm::XqmxModel::new(Domain::Binary, 4);
     model.set_linear(0, 7);
 
@@ -3417,8 +3632,8 @@ fn eight_thousand_one_hundred_ninety_two_frames_are_allowed() {
 fn reset_clears_the_outputs_of_the_previous_run() {
     // reset() cleared the stack, the registers, the loop stack and the two
     // counters, and left outputs, calldata and the slot count standing -- so
-    // a reused VM answered with the previous run's outputs. The Rust backend
-    // returned [42] where the Python one returned [] for the same reuse.
+    // a reused VM answered with the previous run's outputs, returning [42]
+    // where a fresh VM returns [].
     let mut b = InstructionBuilder::new();
     b.emit_push(0).emit_input(Register(0));
     b.emit_push(0).emit_output(Register(0)).emit_halt();
@@ -3431,7 +3646,7 @@ fn reset_clears_the_outputs_of_the_previous_run() {
 
     vm.reset();
     assert!(vm.outputs().is_empty(), "outputs must not survive a reset");
-    assert!(vm.stack().is_empty());
+    assert_eq!(vm.stack(), []);
     assert_eq!(vm.steps(), 0);
     assert_eq!(vm.memory_used(), 0);
 
@@ -3450,11 +3665,12 @@ fn reset_clears_the_outputs_of_the_previous_run() {
 // Guards whose only pin was a conformance vector
 // ---------------------------------------------------------------------------
 //
-// `conformance/` is not in the `xqvm` crate tarball and QUI-1082 deletes the
-// vectors after 0.4.0, so a guard reachable from bytecode needs a test that
-// travels with the crate. Each test below was verified by mutating its guard
-// to a no-op: before these tests existed, every per-language suite stayed
-// green under that mutation and only a vector went red.
+// The vector suite (`tests/vector_suite/`) assembles its programs with
+// `xqasm`, which the published tarball does not carry, so it runs from the
+// workspace only. A guard reachable from bytecode needs a test that travels
+// with the crate. Each test below was verified by mutating its guard to a
+// no-op: before these tests existed, every per-language suite stayed green
+// under that mutation and only a vector went red.
 
 #[test]
 fn one_hot_r_without_a_grid_raises() {
@@ -3766,13 +3982,20 @@ fn energy_charges_for_the_model_it_evaluates() {
 #[test]
 fn onehot_charges_for_the_expansion_it_writes() {
     // ONEHOTR writes one linear term per column and one quadratic term per
-    // pair of columns. Doubling the columns roughly quadruples the work, and
-    // the step count has to see it.
-    fn steps_for(cols: i64) -> u64 {
+    // pair of columns, ONEHOTC the same per row. Doubling the line roughly
+    // quadruples the work, and the step count has to see it. Each runs on a
+    // single-line grid (1 x n for a row, n x 1 for a column), so charging
+    // along the wrong axis charges for a line of one and fails here.
+    fn steps_for(n: i64, column: bool) -> u64 {
         let mut b = InstructionBuilder::new();
-        b.emit_push(cols).emit_bqmx(Register(0));
-        b.emit_push(1).emit_push(cols).emit_resize(Register(0));
-        b.emit_push(0).emit_push(5).emit_one_hot_r(Register(0));
+        b.emit_push(n).emit_bqmx(Register(0));
+        if column {
+            b.emit_push(n).emit_push(1).emit_resize(Register(0));
+            b.emit_push(0).emit_push(5).emit_one_hot_c(Register(0));
+        } else {
+            b.emit_push(1).emit_push(n).emit_resize(Register(0));
+            b.emit_push(0).emit_push(5).emit_one_hot_r(Register(0));
+        }
         b.emit_halt();
         let bytecode = b.build().expect("builder build");
 
@@ -3783,13 +4006,15 @@ fn onehot_charges_for_the_expansion_it_writes() {
     }
 
     use xqvm::metering::equality_expansion_steps;
-    let four = steps_for(4);
-    let eight = steps_for(8);
-    assert_eq!(
-        eight - four,
-        equality_expansion_steps(8) - equality_expansion_steps(4),
-        "the whole difference is the expansion: {eight} vs {four}"
-    );
+    for (opcode, column) in [("ONEHOTR", false), ("ONEHOTC", true)] {
+        let four = steps_for(4, column);
+        let eight = steps_for(8, column);
+        assert_eq!(
+            eight - four,
+            equality_expansion_steps(8) - equality_expansion_steps(4),
+            "{opcode}: the whole difference is the expansion: {eight} vs {four}"
+        );
+    }
 }
 
 #[test]
@@ -4188,5 +4413,69 @@ fn setline_index_is_checked_before_the_value() {
     assert!(
         matches!(err, Error::IndexOutOfBounds { index: 10, .. }),
         "expected IndexOutOfBounds, got {err:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Constraint opcodes on non-binary models (QUI-2357)
+//
+// The conformance vectors compare fault identity only, so the payload -- which
+// register, which domain -- is asserted here.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn exclude_reports_an_integer_k2_model() {
+    // k = 2 has values {0, 1}, but the check follows the declared domain.
+    // A non-zero slot catches a `reg` that is not the model register's.
+    let err = run_err(|b| {
+        b.emit_push(4).emit_push(2).emit_xqmx(Register(3));
+        b.emit_push(0)
+            .emit_push(1)
+            .emit_push(5)
+            .emit_exclude(Register(3));
+        b.emit_halt();
+    });
+    assert!(
+        matches!(
+            err,
+            Error::NonBinaryModel {
+                reg: 3,
+                domain: Domain::Integer(2),
+                ..
+            }
+        ),
+        "expected NonBinaryModel, got {err:?}"
+    );
+}
+
+#[test]
+fn atleastw_reports_the_model_register_not_an_operand() {
+    // The model sits in the highest of the three slots, so a payload taken
+    // from `indices` (r0) or `coeffs` (r1) would not match.
+    let err = run_err(|b| {
+        b.emit_push(4).emit_sqmx(Register(2));
+        b.emit_vec_i(Register(0));
+        b.emit_push(0).emit_vec_push(Register(0));
+        b.emit_push(1).emit_vec_push(Register(0));
+        b.emit_vec_i(Register(1));
+        b.emit_push(2).emit_vec_push(Register(1));
+        b.emit_push(3).emit_vec_push(Register(1));
+        b.emit_push(2).emit_push(1).emit(Instruction::AtLeastW {
+            model: Register(2),
+            indices: Register(0),
+            coeffs: Register(1),
+        });
+        b.emit_halt();
+    });
+    assert!(
+        matches!(
+            err,
+            Error::NonBinaryModel {
+                reg: 2,
+                domain: Domain::Spin,
+                ..
+            }
+        ),
+        "expected NonBinaryModel, got {err:?}"
     );
 }

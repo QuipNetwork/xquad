@@ -1,0 +1,11 @@
+; vecset_index_check_after_the_charge (QUI-2543): the control for
+; vecset_step_charge_before_index_check. With a budget of 6, VECSET pays
+; its base step and its write charge exactly, and the index check that
+; follows raises IndexOutOfBounds, so the budget is what decides the fault
+; in the vector it controls.
+
+VECI r0
+PUSH 9           ; idx, out of range for len 0
+PUSH 1           ; v
+VECSET r0
+HALT

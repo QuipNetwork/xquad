@@ -1,0 +1,40 @@
+name: CI prep
+description: Put cargo on PATH, install the Makefile uv pin, and optional cargo tools.
+
+inputs:
+  uv:
+    description: Install uv when true
+    required: false
+    default: "true"
+  tools:
+    description: all, a comma-separated install-cargo-tools --only list, or empty
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare toolchain
+      shell: bash
+      env:
+        INSTALL_UV: ${{ inputs.uv }}
+        TOOLS: ${{ inputs.tools }}
+      run: |
+        set -euo pipefail
+        if [ -n "${CARGO_HOME:-}" ]; then
+          mkdir -p "${CARGO_HOME}/bin"
+          echo "${CARGO_HOME}/bin" >> "$GITHUB_PATH"
+          export PATH="${CARGO_HOME}/bin:${PATH}"
+        fi
+        if [ "$INSTALL_UV" = "true" ]; then
+          UV_VERSION="$(sed -n 's/^UV_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -n1)"
+          [ -n "$UV_VERSION" ]
+          curl -LsSf --retry 3 --retry-all-errors "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          echo "UV_CACHE_DIR=${GITHUB_WORKSPACE}/.uv-cache" >> "$GITHUB_ENV"
+        fi
+        if [ "$TOOLS" = "all" ]; then
+          make deps
+        elif [ -n "$TOOLS" ]; then
+          bash scripts/install-cargo-tools.sh --only "$TOOLS"
+        fi

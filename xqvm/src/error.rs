@@ -70,15 +70,16 @@ impl core::fmt::Display for OptionalPos {
 /// Errors that can occur during XQVM bytecode execution.
 ///
 /// This enum is deliberately not `#[non_exhaustive]`. The attribute forces a
-/// wildcard arm on matches in *downstream* crates, and `fault_from_rust` in
-/// the `conformance` crate depends on not having one: it maps each variant
-/// onto the implementation-neutral fault identity that `spec/xqvm/SPEC.md`
-/// specifies, and being wildcard-free is what makes adding a variant without
-/// extending it a compile error rather than a silent degradation to an
-/// "unknown" fault -- which is the whole value of those identities being
-/// normative. The `byte_pos` helper below is a second wildcard-free match
-/// over this enum, but it lives in this crate, where the attribute would
-/// change nothing.
+/// wildcard arm on matches in *downstream* crates, and the fault mappings in
+/// `xqvm/tests/vector_suite/vector.rs` and `xqffi/src/fault.rs` depend on not
+/// having one: each maps every variant onto a fault identity -- the
+/// implementation-neutral ones `spec/xqvm/SPEC.md` specifies, plus
+/// `TraceFailed`, which a host tracer raises rather than a program -- and
+/// being wildcard-free is what makes adding a variant without extending them a
+/// compile error rather than a silent degradation to an "unknown" fault --
+/// which is the whole value of those identities being normative. The
+/// `byte_pos` helper below is a third wildcard-free match over this enum,
+/// but it lives in this crate, where the attribute would change nothing.
 ///
 /// The cost is accepted rather than overlooked: adding a variant is a
 /// breaking change to this crate's public API and needs a major version bump.
@@ -111,7 +112,7 @@ pub enum Error {
     IncompatibleType(crate::value::IncompatibleTypeError),
 
     /// A `LOAD` was attempted on a register that is unset (`DROP`ped or
-    /// never written). Matches xq-py's `RegisterNotFound` exception.
+    /// never written). See `UnsetRegister` in `spec/xqvm/SPEC.md` (Faults).
     #[error("register r{reg} is unset at byte {pos:#06x}")]
     UnsetRegister { pos: usize, reg: u8 },
 
@@ -277,6 +278,22 @@ pub enum Error {
         domain: Domain,
     },
 
+    /// A constraint opcode was applied to a model whose domain is not binary.
+    ///
+    /// `ONEHOTR`, `ONEHOTC`, `EXCLUDE`, `IMPLIES`, `EQUALITY`, `ATLEAST`,
+    /// `ATLEASTW` and `REDUCE` write penalty terms derived under `x^2 = x`
+    /// (`spec/xqvm/HLF.md`). On a spin or integer model those terms can encode
+    /// a different, wrong penalty, so the opcodes raise on any model whose
+    /// declared domain is not binary, an integer model with `k = 2` included.
+    /// `reg` is the model register; `domain` is the domain it holds. Raised
+    /// right after the register's type check and before any index or operand
+    /// check against the model; checks made before the type check come first.
+    #[error(
+        "register r{reg} holds a model over the {domain} domain, but the constraint \
+         at byte {pos:#06x} requires a model declared binary"
+    )]
+    NonBinaryModel { pos: usize, reg: u8, domain: Domain },
+
     /// A RANGE or ITER skip-forward scan reached end-of-stream without
     /// finding a matching NEXT (nesting depth never reached zero).
     #[error("unmatched RANGE/ITER at byte {pos:#06x}: no matching NEXT found")]
@@ -312,7 +329,7 @@ pub enum Error {
     LoopStackOverflow { pos: usize },
 }
 
-// `into_diagnostic` and `byte_pos` require the disassembler (std-only).
+// `into_diagnostic` requires the disassembler (std-only).
 #[cfg(feature = "std")]
 impl Error {
     /// Convert this error into a [`RuntimeDiagnostic`] with a disassembly
@@ -355,9 +372,27 @@ impl Error {
             span,
         }
     }
+}
 
-    /// Returns the byte offset embedded in this error, if any.
-    fn byte_pos(&self) -> Option<usize> {
+impl Error {
+    /// The byte offset of the faulting instruction, where the error carries one.
+    ///
+    /// `None` for faults that belong to no single instruction (calldata and
+    /// output slot bounds, size and length mismatches, type errors), and for
+    /// `ArithmeticOverflow` and `StepLimitExceeded` when they are raised
+    /// through an API that carries no program counter, such as a model
+    /// mutation a host calls directly.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use xqvm::Error;
+    ///
+    /// assert_eq!(Error::DivisionByZero { pos: 7 }.byte_pos(), Some(7));
+    /// assert_eq!(Error::ArithmeticOverflow { pos: None }.byte_pos(), None);
+    /// ```
+    #[must_use]
+    pub const fn byte_pos(&self) -> Option<usize> {
         match self {
             Self::StackUnderflow { pos }
             | Self::StackOverflow { pos }
@@ -369,6 +404,7 @@ impl Error {
             | Self::InvalidGridDimensions { pos, .. }
             | Self::InvalidIntegerK { pos, .. }
             | Self::SampleOutOfDomain { pos, .. }
+            | Self::NonBinaryModel { pos, .. }
             | Self::UnmatchedLoop { pos }
             | Self::LoopStackOverflow { pos }
             | Self::TraceFailed { pos, .. }

@@ -17,9 +17,15 @@ physical qubits standing in for one logical variable are coupled together,
 so they read out as one value rather than breaking apart under the
 problem's own couplings. See [D-Wave QPU](../solving/dwave-qpu.md).
 
+**Checker.** The bytecode checker: static analysis (`xqvm::checker`) that
+checks a program's structure before it runs. Every jump lands on a
+`TARGET`, and every register is read only after it is written. Not the
+verifier program (see the Verifier entry below). See
+[Checker](../xqvm/checker.md).
+
 **Conformance vector.** A fixed test case -- program, calldata, and
-expected output -- that the conformance harness runs on both the Rust and
-Python VMs and checks for agreement. See [Conformance](../embedding/conformance.md).
+expected outcome, written from the specification -- that the vector suite
+runs on `xqvm` and checks against its recorded expectation. See [Conformance](../embedding/conformance.md).
 
 **Decoder.** One of the three programs a problem compiles to: takes a
 sample and extracts the answer in the problem's own terms (a tour, a
@@ -34,7 +40,7 @@ Models](../concepts/quadratic-models.md#three-domains).
 **Embedding (D-Wave).** Mapping a model's logical variables onto a QPU's
 physical qubit graph, called *minor embedding*: each logical variable
 becomes a chain of one or more physical qubits held together by chain
-strength (above). `SolverDWaveQPU` builds this automatically. See [D-Wave
+strength (above). `SolverDWave` builds this automatically. See [D-Wave
 QPU](../solving/dwave-qpu.md#what-embedding-means).
 
 **Embedding (Rust).** Using the `xqvm` and `xqasm` crates directly from a
@@ -92,9 +98,9 @@ variable count with the model it answers, but not its shape. See
 [Quadratic Models](../concepts/quadratic-models.md).
 
 **Solver.** Anything implementing the `xqsa` interface: takes a model,
-returns a sample and its reported energy. `xqsa` ships five: a CPU
-annealer, CUDA and Metal GPU annealers, the D-Wave QPU, and the Quip
-network. See [Solving Overview](../solving/).
+returns a sample and its reported energy. `xqsa` ships five backends: a
+CPU annealer, CUDA and Metal GPU annealers (both `SolverGPU`), the D-Wave
+QPU, and the Quip network. See [Solving Overview](../solving/).
 
 **Step limit.** The maximum number of instructions a VM run will execute
 before faulting with `StepLimitExceeded`, guarding against runaway
@@ -108,14 +114,10 @@ the wire format, and resolves jumps against that scan. See
 [Execution](../xqvm/execution.md) and [Builder
 API](../embedding/builder-api.md#labels-and-the-jumptable).
 
-**Verifier.** Two related but distinct things in this book. The **bytecode
-verifier** is static analysis (`xqvm::verifier`) that checks a program's
-structure before it runs: every jump lands on a `TARGET`, and every
-register is read only after it is written. See
-[Verifier](../xqvm/verifier.md). The **verifier program** is one of the
-three programs a problem compiles to: it checks a sample against the
-encoder's constraints and recomputes its energy independently. See
-[Three Programs](../concepts/three-programs.md).
+**Verifier.** The verifier program: one of the three programs a problem
+compiles to. It checks a sample against the encoder's constraints and
+recomputes its energy independently. Not the bytecode checker (see the Checker
+entry above). See [Three Programs](../concepts/three-programs.md).
 
 **XQBC.** The binary wire format: a 15-byte header (magic, version, slot
 counts, code length, checksum) followed by the raw instruction stream. See
@@ -134,5 +136,5 @@ Architecture](../xqvm/machine-model.md).
 adapter per solving backend. See [Solving Overview](../solving/).
 
 **XQVM.** X-Quadratic Virtual Machine: the stack machine every XQuad
-problem compiles to, and the layer both the Rust and Python
-implementations implement. See [XQVM Reference](../xqvm/).
+problem compiles to, specified in `spec/xqvm/` and implemented by the
+`xqvm` crate. See [XQVM Reference](../xqvm/).

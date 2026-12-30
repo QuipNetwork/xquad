@@ -1,0 +1,25 @@
+; iter_charge_beats_the_loop_depth_cap: ITER pays for the copy it makes
+; before the frame it opens is checked against the loop-nesting cap, so a
+; budget that cannot pay the copy raises MemoryLimitExceeded even when the
+; frame would pass the cap.
+;
+; spec/xqvm/SPEC.md's error precedence puts the work itself, and the
+; faults it raises, after both charges; LoopStackOverflow is one of them.
+; The JUMP re-enters ITER without reaching a NEXT, so every pass opens one
+; more frame. Each ITER copies one vec<int> element, 8 bytes. The VECPUSH
+; costs 16, so the 8192 frames the cap allows spend 16 + 8192 * 8 = 65552
+; bytes, the whole budget. The 8193rd ITER would pass the cap, but its copy
+; is refused first. iter_loop_depth_cap_after_the_charge gives that ITER
+; the 8 bytes and raises LoopStackOverflow.
+;
+; The JUMP is a back-edge into a loop the default checker rejects; the
+; vectors run unchecked, as the VM does not require a checked program.
+
+VECI r0
+PUSH 7
+VECPUSH r0       ; vec = [7]; 16 bytes
+TARGET .0
+PUSH 0           ; start_idx
+PUSH 1           ; end_idx
+ITER r0          ; one frame and 8 bytes per pass
+JUMP .0

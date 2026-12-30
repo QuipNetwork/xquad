@@ -1,0 +1,18 @@
+; getquad_sample_charged_nothing (QUI-2543): GETQUAD's lookup charge is
+; keyed on the register's kind, so on a sample it charges nothing beyond
+; BASE_STEPS and the type check decides the fault.
+;
+; spec/xqvm/SPEC.md keys the lookup and indexed-write step charges on the
+; register's kind, and spec/xqvm/METERING.md charges GETQUAD
+; MODEL_QUAD_LOOKUP_STEPS on a model only. BSMX costs 1 + 4 steps for its
+; four elements; with the two pushes and GETQUAD's BASE_STEPS the count is
+; 9, the whole budget. A sample is not a model, so the fault is
+; TypeMismatch. A VM that charged the lookup on any register would ask for
+; at least one step more and raise StepLimitExceeded instead.
+
+PUSH 4
+BSMX r0
+PUSH 0           ; i
+PUSH 1           ; j
+GETQUAD r0
+HALT

@@ -1,0 +1,27 @@
+; grid_scan_one_cell_sample_pays_a_cell (QUI-2543): the control for
+; grid_scan_one_cell_model_pays_a_lookup. The MODEL_LOOKUP_STEPS floor
+; applies to a model's sparse map only; a one-cell scan of a sample is a vec
+; index and stays at one GRID_CELL_STEPS.
+;
+; Steps: 1 + 1 + 4 for the sample, 3 + 2 for the SETLINE, 3 for RESIZE,
+; 1 + 1 + 3 for the ROWSUM, 1 for STOW, 2 for the output and 1 for HALT: 23.
+; A VM that applied the model floor to a sample would report 25.
+
+PUSH 4
+BSMX r0          ; binary sample, all zeros
+
+PUSH 2
+PUSH 1
+SETLINE r0       ; values[2] = 1
+
+PUSH 4
+PUSH 1
+RESIZE r0        ; 4 rows of 1 cell
+
+PUSH 2
+ROWSUM r0        ; row 2 is cell 2 alone: 1
+STOW r1
+
+PUSH 0
+OUTPUT r1
+HALT

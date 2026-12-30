@@ -31,8 +31,8 @@ the tree as committed is self-consistent. They deliberately assert on
 otherwise every release MR would have to edit this file, which is exactly
 the drift the single site table exists to prevent.
 
-The pure functions (PEP 440 canonicalisation, SemVer validation, PEP 508
-splitting) are imported and tested in-process instead. They carry the
+The pure functions (PEP 440 canonicalisation, SemVer validation, PEP 503
+name normalisation) are imported and tested in-process instead. They carry the
 "two spellings, one version" rule, so they earn table-driven cases rather
 than a process launch each.
 """
@@ -40,6 +40,7 @@ than a process launch each.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -76,14 +77,17 @@ def _load_guard():
 guard = _load_guard()
 
 
-def run_guard(root: Path, *args: str, tag: str | None = None) -> subprocess.CompletedProcess[str]:
+def run_guard(
+    root: Path, *args: str, tag: str | None = None, branch: str | None = None
+) -> subprocess.CompletedProcess[str]:
     """Invoke the guard against `root` with a cleared CI environment.
 
-    CI_COMMIT_TAG is blanked rather than inherited: this suite's own job
-    runs inside a pipeline that may set it, and a test that does not name a
-    tag is asserting about its absence.
+    CI_COMMIT_TAG and CI_COMMIT_BRANCH are blanked rather than inherited:
+    this suite's own job runs inside a pipeline that may set them, and a
+    test that does not name a tag or a branch is asserting about its
+    absence.
     """
-    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "CI_COMMIT_TAG": tag or ""}
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "CI_COMMIT_TAG": tag or "", "CI_COMMIT_BRANCH": branch or ""}
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--root", str(root), *args],
         capture_output=True,
@@ -98,12 +102,14 @@ _CRATE = '[package]\nname = "{name}"\nversion = "{cargo}"\nedition = "2024"\n'
 
 
 def write_tree(root: Path, cargo: str = CARGO_DEV, pep: str = PEP_DEV) -> Path:
-    """Write a complete, self-consistent manifest tree at `cargo` / `pep`.
+    """Write a complete, self-consistent manifest tree at `cargo`.
 
     Small but structurally real: it carries the third-party dependency
     specifiers the guard must ignore, the two excluded fixtures, and the
-    two dynamic-version packages, so a test can assert the guard leaves
-    them alone rather than merely not tripping over them.
+    dynamic-version root project, so a test can assert the guard leaves
+    them alone rather than merely not tripping over them. `pep` is the
+    PEP 440 spelling of `cargo`, which no file in the tree carries; it is
+    accepted so callers name both spellings of the version they mean.
     """
 
     def write(rel: str, text: str) -> None:
@@ -114,7 +120,7 @@ def write_tree(root: Path, cargo: str = CARGO_DEV, pep: str = PEP_DEV) -> Path:
     write(
         "Cargo.toml",
         "[workspace]\n"
-        'members = [ "xqvm", "xqasm", "xqcli", "conformance", "xqffi", "fixtures/xqvm-wasm" ]\n'
+        'members = [ "xqvm", "xqasm", "xqffi", "fixtures/xqvm-wasm" ]\n'
         'exclude = [ "fixtures/pallet-xqvm" ]\n'
         "\n"
         "[workspace.dependencies]\n"
@@ -123,7 +129,7 @@ def write_tree(root: Path, cargo: str = CARGO_DEV, pep: str = PEP_DEV) -> Path:
         'clap      = { version = "4", features = [ "derive" ] }\n'
         'thiserror = { version = "2", default-features = false }\n',
     )
-    for name in ("xqvm", "xqasm", "xqcli", "xqffi", "conformance"):
+    for name in ("xqvm", "xqasm", "xqffi"):
         write(f"{name}/Cargo.toml", _CRATE.format(name=name, cargo=cargo))
     # The version-less path-only dev-dep that must never gain a version.
     write(
@@ -135,46 +141,20 @@ def write_tree(root: Path, cargo: str = CARGO_DEV, pep: str = PEP_DEV) -> Path:
     write("fixtures/pallet-xqvm/Cargo.lock", f'[[package]]\nname = "xqvm"\nversion = "{cargo}"\n')
     write("fixtures/xqvm-wasm/Cargo.toml", _CRATE.format(name="xqvm-wasm", cargo="0.0.0"))
 
-    write("pyproject.toml", '[tool.uv.workspace]\nmembers = [ "xqffi", "xqvm_py", "xqcp", "xqsa", "xquad" ]\n')
-    write("xqffi/pyproject.toml", '[project]\nname = "xqffi"\ndynamic = [ "version" ]\n')
     write(
-        "xqvm_py/pyproject.toml",
-        f'[project]\nname = "xqvm_py"\ndynamic = [ "version" ]\ndependencies = [\n    "xqffi=={pep}",\n]\n',
-    )
-    write("xqvm_py/__init__.py", f'__version__ = "{pep}"\n')
-    write(
-        "xqcp/pyproject.toml",
-        f'[project]\nname = "xqcp"\nversion = "{pep}"\ndependencies = [\n    "xqvm_py=={pep}",\n]\n',
-    )
-    write(
-        "xqsa/pyproject.toml",
-        f'[project]\nname = "xqsa"\nversion = "{pep}"\n'
-        f'dependencies = [\n    "xqvm_py=={pep}",\n    "dwave-samplers>=1.0",\n]\n'
+        "pyproject.toml",
+        '[project]\nname = "xquad"\ndynamic = [ "version" ]\n'
+        'dependencies = [ "dwave-samplers>=1.0", "click>=8.2" ]\n'
         "\n[project.optional-dependencies]\n"
-        'quip = [ "substrate-interface>=1.7.4,<2", "quip-signer>=0.2.2" ]\n',
-    )
-    write(
-        "xquad/pyproject.toml",
-        f'[project]\nname = "xquad"\nversion = "{pep}"\n'
-        f'dependencies = [\n    "xqffi=={pep}",\n    "xqcp=={pep}",\n    "xqsa=={pep}",\n    "xqvm_py=={pep}",\n]\n'
-        "\n[project.optional-dependencies]\n"
-        f'cuda  = [ "xqsa[cuda]=={pep}" ]\n'
-        f'dwave = [ "xqsa[dwave]=={pep}" ]\n'
-        f'metal = [ "xqsa[metal]=={pep}" ]\n'
-        f'quip  = [ "xqsa[quip]=={pep}" ]\n',
+        'quip = [ "substrate-interface>=1.8.0,<2", "quip-signer>=0.3.0,<0.4" ]\n',
     )
 
-    # xqffi and xqvm-py carry no version: uv records none for a dynamic
-    # package, and the guard asserts that absence.
+    # The project carries no version: uv records none for a dynamic package,
+    # and the guard asserts that absence. A third-party entry beside it does.
     write(
         "uv.lock",
-        f'[[package]]\nname = "xqcp"\nversion = "{pep}"\nsource = {{ editable = "xqcp" }}\n\n'
-        f'[[package]]\nname = "xqsa"\nversion = "{pep}"\nsource = {{ editable = "xqsa" }}\n\n'
-        f'[[package]]\nname = "xquad"\nversion = "{pep}"\nsource = {{ editable = "xquad" }}\n\n'
-        '[[package]]\nname = "xqffi"\nsource = { editable = "xqffi" }\n\n'
-        '[[package]]\nname = "xqvm-py"\nsource = { editable = "xqvm_py" }\n',
+        '[[package]]\nname = "click"\nversion = "8.2.1"\n\n[[package]]\nname = "xquad"\nsource = { editable = "." }\n',
     )
-    write("scripts/python-packages.sh", "CDYLIB=xqffi\nPEERS=(xqvm_py xqcp xqsa xquad)\n")
     return root
 
 
@@ -210,7 +190,7 @@ def test_no_tag_is_a_no_op(tree: Path) -> None:
 
 def test_no_tag_ignores_a_disagreeing_site(tree: Path) -> None:
     """The version comparison is genuinely tag-gated, not merely quiet."""
-    patch(tree, "xqvm_py/__init__.py", PEP_DEV, "9.9.9")
+    patch(tree, "xqvm/Cargo.toml", f'version = "{CARGO_DEV}"', 'version = "9.9.9"')
     assert run_guard(tree).returncode == 0
 
 
@@ -218,28 +198,26 @@ def test_release_candidate_passes_against_its_own_spellings(bumped: Path) -> Non
     """v0.4.0-rc1 against 0.4.0-rc1 / 0.4.0rc1 is the release candidate flow."""
     result = run_guard(bumped, tag="v0.4.0-rc1")
     assert result.returncode == 0, result.stderr
-    assert "23 sites at 0.4.0-rc1 / 0.4.0rc1" in result.stdout
+    assert "6 sites at 0.4.0-rc1 / 0.4.0rc1" in result.stdout
 
 
-def test_python_site_in_cargo_spelling_fails(bumped: Path) -> None:
-    """0.4.0-rc1 is PEP 440 equivalent to 0.4.0rc1 but is the wrong wheel filename."""
-    patch(bumped, "xqcp/pyproject.toml", f'version = "{PEP_RC}"', f'version = "{CARGO_RC}"')
+def test_cargo_site_in_pep440_spelling_fails(bumped: Path) -> None:
+    """0.4.0rc1 canonicalises to the tag's version but is not SemVer, so cargo would refuse it."""
+    patch(bumped, "xqffi/Cargo.toml", f'version = "{CARGO_RC}"', f'version = "{PEP_RC}"')
     result = run_guard(bumped, tag="v0.4.0-rc1")
     assert result.returncode == 1
-    assert "disagrees with 1 of 23" in result.stderr
-    assert f"xqcp/pyproject.toml:3: project version: found {CARGO_RC}, expected {PEP_RC}" in result.stderr
+    assert "disagrees with 1 of 6" in result.stderr
+    assert f"xqffi/Cargo.toml:3: package version: found {PEP_RC}, expected {CARGO_RC}" in result.stderr
 
 
 def test_release_tag_against_dev_tree_fails(tree: Path) -> None:
     """The live gap: tagging v0.4.0 against a -dev main would publish 0.4.0-dev."""
     result = run_guard(tree, tag="v0.4.0")
     assert result.returncode == 1
-    assert "disagrees with 23 of 23" in result.stderr
+    assert "disagrees with 6 of 6" in result.stderr
     for expected in (
         "Cargo.toml:6: workspace dependency xqvm",
         "xqffi/Cargo.toml:3: package version",
-        "xqvm_py/__init__.py:1: __version__",
-        "xquad/pyproject.toml:12: peer pin xqsa[cuda]",
         "fixtures/pallet-xqvm/Cargo.lock:3: locked version xqvm",
     ):
         assert expected in result.stderr
@@ -251,9 +229,14 @@ def test_release_tag_against_dev_tree_fails(tree: Path) -> None:
 @pytest.mark.parametrize(
     ("rel", "old", "new", "count", "site"),
     [
-        ("xqvm_py/__init__.py", PEP_RC, PEP_DEV, 1, "xqvm_py/__init__.py:1: __version__"),
-        ("xquad/pyproject.toml", f'"xqcp=={PEP_RC}"', f'"xqcp=={PEP_DEV}"', 1, "peer pin xqcp"),
-        ("xquad/pyproject.toml", f"xqsa[cuda]=={PEP_RC}", f"xqsa[cuda]=={PEP_DEV}", 1, "peer pin xqsa[cuda]"),
+        (
+            "xqffi/Cargo.toml",
+            f'version = "{CARGO_RC}"',
+            f'version = "{CARGO_DEV}"',
+            1,
+            "xqffi/Cargo.toml:3: package version",
+        ),
+        ("Cargo.toml", f'"./xqasm", version = "{CARGO_RC}"', f'"./xqasm", version = "{CARGO_DEV}"', 1, "xqasm"),
         ("fixtures/pallet-xqvm/Cargo.lock", CARGO_RC, CARGO_DEV, 1, "fixtures/pallet-xqvm/Cargo.lock:3"),
     ],
 )
@@ -262,39 +245,24 @@ def test_partial_bump_reports_exactly_the_stale_site(
 ) -> None:
     """A site missed by the bump fails, and no other site is implicated.
 
-    twine's --skip-existing makes a stale Python manifest a silent no-op at
-    upload time, so a partial bump is the failure mode with no other guard.
+    xqffi/Cargo.toml is the version the wheel takes, and twine's
+    --skip-existing makes a stale one a silent no-op at upload time, so a
+    partial bump is the failure mode with no other guard.
     """
     patch(bumped, rel, old, new)
     result = run_guard(bumped, tag="v0.4.0-rc1")
     assert result.returncode == 1
-    assert f"disagrees with {count} of 23" in result.stderr
+    assert f"disagrees with {count} of 6" in result.stderr
     assert site in result.stderr
-
-
-def test_every_xquad_pin_missed_reports_four_sites(bumped: Path) -> None:
-    """The pins are one edit a bump can miss wholesale, separately from [project] version."""
-    patch(
-        bumped,
-        "xquad/pyproject.toml",
-        f'dependencies = [\n    "xqffi=={PEP_RC}"',
-        f'dependencies = [\n    "xqffi=={PEP_DEV}"',
-    )
-    for dist in ("xqcp", "xqsa", "xqvm_py"):
-        patch(bumped, "xquad/pyproject.toml", f'"{dist}=={PEP_RC}"', f'"{dist}=={PEP_DEV}"')
-    result = run_guard(bumped, tag="v0.4.0-rc1")
-    assert result.returncode == 1
-    assert "disagrees with 4 of 23" in result.stderr
-    assert "project version" not in result.stderr
 
 
 def test_unrelated_stale_sites_are_all_reported(bumped: Path) -> None:
     """Findings accumulate; the guard never stops at the first."""
     patch(bumped, "xqvm/Cargo.toml", f'version = "{CARGO_RC}"', f'version = "{CARGO_DEV}"')
-    patch(bumped, "xqvm_py/__init__.py", PEP_RC, PEP_DEV)
+    patch(bumped, "xqffi/Cargo.toml", f'version = "{CARGO_RC}"', f'version = "{CARGO_DEV}"')
     result = run_guard(bumped, tag="v0.4.0-rc1")
     assert result.returncode == 1
-    assert "disagrees with 2 of 23" in result.stderr
+    assert "disagrees with 2 of 6" in result.stderr
 
 
 def test_environment_tag_is_used_when_no_argument_is_given(bumped: Path) -> None:
@@ -363,6 +331,49 @@ def test_tag_with_no_single_version_is_a_setup_error(bumped: Path, tag: str, blo
     assert blocker in result.stderr
 
 
+# --- The working-branch assertion -----------------------------------------
+
+
+@pytest.mark.parametrize("branch", ["main", "dev"])
+def test_working_branch_at_a_dev_version_passes(tree: Path, branch: str) -> None:
+    result = run_guard(tree, branch=branch)
+    assert result.returncode == 0, result.stderr
+    assert f"{branch} is a working branch" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("branch", "release", "reopen"),
+    [
+        ("main", "0.4.2", "0.4.3-dev"),
+        ("main", "1.2.9", "1.2.10-dev"),
+        ("dev", "0.4.2", "0.5.0-dev"),
+        ("dev", "0.9.3", "0.10.0-dev"),
+    ],
+)
+def test_branch_at_a_release_names_the_reopening_bump(tmp_path: Path, branch: str, release: str, reopen: str) -> None:
+    """The reopening version is computed from the version read, never a fixed example."""
+    result = run_guard(write_tree(tmp_path, cargo=release, pep=release), branch=branch)
+    assert result.returncode == 1
+    assert f"{branch} carries {release}, which is a release version." in result.stderr
+    assert f"make set-version VERSION={reopen}\n" in result.stderr
+
+
+@pytest.mark.parametrize("branch", ["main", "dev"])
+@pytest.mark.parametrize(
+    ("cargo", "pep", "release"),
+    [(CARGO_RC, PEP_RC, "0.4.0"), ("0.4.2-1", "0.4.2.post1", "0.4.2")],
+    ids=["prerelease", "post-release"],
+)
+def test_branch_off_a_plain_release_states_the_rule_without_a_number(
+    tmp_path: Path, branch: str, cargo: str, pep: str, release: str
+) -> None:
+    """A prerelease or post release is not what a release leaves on either branch, so no version is computed."""
+    result = run_guard(write_tree(tmp_path, cargo=cargo, pep=pep), branch=branch)
+    assert result.returncode == 1
+    assert "make set-version VERSION=<next>-dev" in result.stderr
+    assert set(re.findall(r"\d+\.\d+\.\d+", result.stderr)) == {release}
+
+
 # --- The table sweeps ------------------------------------------------------
 
 
@@ -401,16 +412,8 @@ def test_in_tree_dependency_caches_are_not_swept(tree: Path, cache_dir: str, man
     assert result.returncode == 0, result.stderr
 
 
-def test_new_peer_pin_must_be_declared(tree: Path) -> None:
-    """A pin on a workspace distribution is a version site by definition."""
-    patch(tree, "xqsa/pyproject.toml", f'"xqvm_py=={PEP_DEV}",', f'"xqvm_py=={PEP_DEV}",\n    "xqcp=={PEP_DEV}",')
-    result = run_guard(tree)
-    assert result.returncode == 2
-    assert "is not declared in SITES" in result.stderr
-
-
-def test_third_party_specifiers_are_not_treated_as_pins(tree: Path) -> None:
-    """The pin sweep filters by distribution name, which is what spares dwave-samplers."""
+def test_third_party_specifiers_are_not_version_sites(tree: Path) -> None:
+    """Only declared sites are read, so dependency specifiers never enter the comparison."""
     result = run_guard(tree, tag="v0.4.0-dev")
     assert result.returncode == 0, result.stderr
     listing = run_guard(tree, "--list")
@@ -428,15 +431,15 @@ def test_excluded_fixtures_are_left_alone(tree: Path) -> None:
 
 def test_missing_declared_site_is_a_setup_error(tree: Path) -> None:
     """Deleting a site is as much a table change as adding one."""
-    (tree / "conformance/Cargo.toml").unlink()
+    (tree / "xqasm/Cargo.toml").unlink()
     result = run_guard(tree)
     assert result.returncode == 2
-    assert "conformance/Cargo.toml: declared in the site table but missing" in result.stderr
+    assert "xqasm/Cargo.toml: declared in the site table but missing" in result.stderr
 
 
 def test_literal_version_on_a_dynamic_package_is_a_setup_error(tree: Path) -> None:
-    """maturin ignores a literal in xqffi/pyproject.toml, so it would drift forever."""
-    patch(tree, "xqffi/pyproject.toml", 'dynamic = [ "version" ]', f'dynamic = [ "version" ]\nversion = "{PEP_DEV}"')
+    """maturin ignores a literal in the root pyproject.toml, so it would drift forever."""
+    patch(tree, "pyproject.toml", 'dynamic = [ "version" ]', f'dynamic = [ "version" ]\nversion = "{PEP_DEV}"')
     result = run_guard(tree)
     assert result.returncode == 2
     assert "version is set on a dynamic package" in result.stderr
@@ -444,7 +447,7 @@ def test_literal_version_on_a_dynamic_package_is_a_setup_error(tree: Path) -> No
 
 def test_lock_version_for_a_dynamic_package_is_a_setup_error(tree: Path) -> None:
     """If uv starts recording one, it becomes a version site nothing checks."""
-    patch(tree, "uv.lock", 'name = "xqffi"\n', f'name = "xqffi"\nversion = "{PEP_DEV}"\n')
+    patch(tree, "uv.lock", 'name = "xquad"\n', f'name = "xquad"\nversion = "{PEP_DEV}"\n')
     result = run_guard(tree)
     assert result.returncode == 2
     assert "now records version" in result.stderr
@@ -456,7 +459,7 @@ def test_lock_version_for_a_dynamic_package_is_a_setup_error(tree: Path) -> None
 def test_list_prints_every_site(tree: Path) -> None:
     result = run_guard(tree, "--list")
     assert result.returncode == 0
-    assert result.stdout.rstrip().endswith("23 version sites")
+    assert result.stdout.rstrip().endswith("6 version sites")
 
 
 def test_print_version_reports_the_canonical_spelling(tree: Path) -> None:
@@ -467,7 +470,7 @@ def test_print_version_reports_the_canonical_spelling(tree: Path) -> None:
 
 
 def test_print_version_refuses_a_tree_that_disagrees(tree: Path) -> None:
-    patch(tree, "xqvm_py/__init__.py", PEP_DEV, "9.9.9")
+    patch(tree, "xqvm/Cargo.toml", f'version = "{CARGO_DEV}"', 'version = "9.9.9"')
     result = run_guard(tree, "--print-version")
     assert result.returncode == 2
     assert "do not agree on one version" in result.stderr
@@ -539,19 +542,6 @@ def test_is_semver(raw: str, valid: bool) -> None:
     assert guard.is_semver(raw) is valid
 
 
-@pytest.mark.parametrize(
-    ("raw", "name", "extras", "spec"),
-    [
-        ("xqvm_py==0.4.0.dev0", "xqvm_py", (), "==0.4.0.dev0"),
-        ("xqsa[cuda]==0.4.0.dev0", "xqsa", ("cuda",), "==0.4.0.dev0"),
-        ("dwave-samplers>=1.0", "dwave-samplers", (), ">=1.0"),
-        ("pyobjc-framework-Metal>=11.0; sys_platform == 'darwin'", "pyobjc-framework-Metal", (), ">=11.0"),
-    ],
-)
-def test_parse_requirement(raw: str, name: str, extras: tuple[str, ...], spec: str) -> None:
-    assert guard.parse_requirement(raw) == (name, extras, spec)
-
-
 def test_distribution_names_are_normalised() -> None:
-    """uv.lock writes xqvm-py where the manifests write xqvm_py."""
-    assert guard.normalise_dist("xqvm_py") == guard.normalise_dist("xqvm-py") == "xqvm-py"
+    """PEP 503: underscores, dots and case fold onto one lowercase hyphenated name."""
+    assert guard.normalise_dist("Quip_Signer") == guard.normalise_dist("quip-signer") == "quip-signer"

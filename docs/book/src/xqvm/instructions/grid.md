@@ -45,9 +45,9 @@ grid and nothing ever shrinks a register's size, so a model whose size
 exceeds its extent is the normal state after any of them; a later
 `RESIZE` over a strict subset of the variables is still accepted.
 
-Both checks are runtime checks, not ones the verifier catches statically,
+Both checks are runtime checks, not ones the checker catches statically,
 since grid dimensions are ordinary popped stack values rather than
-something the verifier's dataflow passes track.
+something the checker's dataflow passes track.
 
 The canonical use is encoding a two-index variable directly instead of
 computing flat indices by hand at every access site. A 4-city TSP, for
@@ -86,9 +86,7 @@ HALT
 ```
 
 ```
-Error: xqvm::runtime_error
-
-  × index 99 out of bounds (len 2) at byte 0x000c
+Error: run failed: IndexOutOfBounds { pos: 12, index: 99, len: 2 }
 ```
 
 A register with no grid at all is a separate fault: `rows = cols = 0`
@@ -97,8 +95,8 @@ rather than reducing over nothing. That is the same identity `ONEHOTR`
 and `ONEHOTC` raise without a grid.
 
 `RESIZE`'s dimensions are a bound the VM enforces, not a convention
-correct bytecode is trusted to honour. Both implementations agree on all
-three cases, and `conformance/vectors/xqmx-grid/` pins them.
+correct bytecode is trusted to honour. `xqvm/tests/vectors/xqmx-grid/`
+pins all three cases.
 
 ## ROWFIND and COLFIND
 

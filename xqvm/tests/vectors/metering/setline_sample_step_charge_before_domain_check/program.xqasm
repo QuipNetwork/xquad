@@ -1,0 +1,20 @@
+; setline_sample_step_charge_before_domain_check (QUI-2543): SETLINE on a
+; sample charges VEC_WRITE_STEPS after its pops and before its index and
+; domain checks, so a step budget that cannot pay the write decides the
+; fault.
+;
+; spec/xqvm/SPEC.md's error precedence places the formula step charge
+; before every check it is not sized from, and spec/xqvm/METERING.md
+; states SETLINE's charge point on a sample. BSMX costs 1 + 4 steps for
+; its four elements; with the three pushes and SETLINE's BASE_STEPS the
+; count is 9, and the write charge of 2 would bring it to 11, one past
+; the budget of 10. A binary sample holds 0 or 1, so the value 5 is out
+; of its domain. setline_sample_domain_check_after_the_charge runs the
+; same program with a budget of 11, and the domain check raises.
+
+PUSH 4
+BSMX r0
+PUSH 0           ; i
+PUSH 5           ; v, out of the binary domain
+SETLINE r0
+HALT

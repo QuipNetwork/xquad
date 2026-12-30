@@ -1,13 +1,13 @@
 # Pallet Fixture
 
-[`pallet-xqvm`](https://gitlab.com/quip.network/xquad/-/tree/main/fixtures/pallet-xqvm)
+[`pallet-xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/fixtures/pallet-xqvm)
 embeds `xqvm` inside a Substrate FRAME runtime, as a compile-time and
 runtime integration gate. Its own module documentation states the purpose
 plainly: if `xqvm`'s public API changes in a way that breaks Substrate
 pallet integration, CI fails here first.
 `fixtures/pallet-xqvm` is an excluded member of the main Cargo workspace,
 declared in
-[`Cargo.toml`](https://gitlab.com/quip.network/xquad/-/blob/main/Cargo.toml),
+[`Cargo.toml`](https://github.com/QuipNetwork/xquad/-/blob/main/Cargo.toml),
 because it pulls in a heavy polkadot-sdk git dependency.
 Treat this chapter as a reference integration and a fixture to build on,
 not as a supported deployment path with its own release cycle. Which
@@ -16,7 +16,7 @@ to admit them, is stated separately in
 [On-Chain Admissibility](admissibility.md).
 
 CI still runs it, and blocks on it. `test:substrate` in
-[`.gitlab/ci/test.yml`](https://gitlab.com/quip.network/xquad/-/blob/main/.gitlab/ci/test.yml)
+[`.gitlab/ci/test.yml`](https://github.com/QuipNetwork/xquad/-/blob/main/.gitlab/ci/test.yml)
 is path-gated: on a merge request or a feature branch it runs only when
 the diff touches `xqvm`, the fixture, or the files that define the job
 itself, and it runs unconditionally on protected refs and release tags.
@@ -26,7 +26,7 @@ test-substrate-fixture` runs `cargo test --manifest-path
 fixtures/pallet-xqvm/Cargo.toml`, exercising eight pallet tests plus two
 runtime-integrity checks FRAME generates from `construct_runtime!`. Every
 claim below is checked against
-[`fixtures/pallet-xqvm/src/lib.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/fixtures/pallet-xqvm/src/lib.rs).
+[`fixtures/pallet-xqvm/src/lib.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/fixtures/pallet-xqvm/src/lib.rs).
 
 ## Configuration
 
@@ -102,7 +102,7 @@ Decode, execute, store, in that order:
    `OUTPUT` inside a loop that writes slots 0 and 1 records `1`; sizing the
    output vec from it makes the slot-1 write raise `OutputIndex` and the
    call fail with `ExecutionFailed`, rejecting a program the VM and the
-   verifier both accept. See
+   checker both accept. See
    [the bytecode format](../xqvm/bytecode-format.md), which states that
    neither header count may be used to pre-size a slot array.
 4. Build a fresh `Vm`, set the calldata, the output-slot count and the
@@ -133,15 +133,15 @@ VM's own 1 GiB so that only the caller's ability to name something
 smaller is under test; a production runtime sets it to a figure its
 heap can actually honour.
 
-What the fixture does not do is call `xqvm::verifier::verify`: it
-decodes the bytecode and runs it, so every static check the verifier
+What the fixture does not do is call `xqvm::checker::check`: it
+decodes the bytecode and runs it, so every static check the checker
 performs is skipped, and the faults those checks would have caught
 surface at runtime as `ExecutionFailed` instead. A production pallet
-must verify before it executes, for the reasons set out in
+must check before it executes, for the reasons set out in
 [On-Chain Admissibility](admissibility.md).
 
 Off-chain, produce the bytecode however you like; the assembler CLI is
-`xquad asm`.
+`xquad vm asm`.
 
 The cargo profile the runtime is built with is a second default an
 operator must not inherit without reading it. Do not compile the runtime

@@ -1,21 +1,20 @@
 .PHONY: all xquad repl \
-        preflight preflight-rs preflight-py preflight-parity preflight-docs \
+        preflight preflight-rs preflight-py preflight-docs \
         preflight-policy preflight-release \
         lint-rust lint-python lint-policy check-atomic-spec check-commit-messages \
         check-release-notes \
-        test-rust test-python check-parity check-docs-handwritten \
-        check-crate-publish check-python-dists check-release \
-        check-version-sites list-version-sites \
+        test-rust test-python check-docs-handwritten \
+        check-crate-publish check-python-dists check-macos-wheels check-release \
+        check-version-sites list-version-sites set-version \
+        check-branch-containment check-main-direct-push \
         deps deps-miri deps-py deps-wasm \
         install-hooks \
-        lint lint-clippy lint-doc lint-deny-rs lint-py check-uv-lock \
+        lint lint-clippy lint-doc lint-deny-rs lint-deny-fixture lint-py check-uv-lock regen-uv-lock \
         fmt fmt-rs fmt-toml fmt-check fmt-check-rs fmt-check-toml fmt-py fmt-check-py \
         test test-unit-rs test-integ-rs test-doc test-miri test-py test-wasm test-substrate-fixture \
-        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh \
+        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs \
         test-cuda test-qpu test-metal \
-        opcode-parity opcode-parity-rs opcode-parity-py \
-        metering-parity \
-        conformance conformance-rs conformance-py conformance-coverage \
+        conformance conformance-coverage \
         example-smoke \
         build-docs regen-docs regen-docs-opcodes regen-docs-examples \
         check-docs-generated check-docs-opcodes check-docs-examples \
@@ -41,12 +40,12 @@ lint-python: fmt-check-py lint-py
 # "Does the repo still agree with its own policy": advisory + license
 # scanning, the changelog template smoke test, the atomic spec-MR guard,
 # and the commit-message guard. Distinct from "does the Rust workspace
-# build clean" (lint-rust) and "does the Python workspace format/lint
+# build clean" (lint-rust) and "does the Python code format/lint
 # clean" (lint-python).
 #
 # fmt-check-toml lives here rather than in lint-rust or lint-python. The
 # repo's TOML spans Cargo.toml (workspace root and every crate),
-# every Python package's pyproject.toml, deny.toml and cliff.toml, so it
+# the root pyproject.toml, deny.toml and cliff.toml, so it
 # has no single-language home. taplo is an acknowledged outlier in a
 # policy phase -- it is formatting, not policy -- but this phase is the
 # only one that compiles nothing, and pairing a two-second TOML check
@@ -72,16 +71,32 @@ lint-python: fmt-check-py lint-py
 # unscoped history, so it would stay green through the exact QUI-1096
 # regression (every GitLab release page republishing every prior
 # release's changelog). check-release-notes instead renders every
-# non-rc tag's actual PREV..tag range and asserts each yields exactly
+# release tag's actual PREV..tag range and asserts each yields exactly
 # one `## [` heading, which is the regression itself. It needs full tag
 # history, not just depth, which verify:policy already provides via
 # GIT_DEPTH: 0 (see verify.yml), so this line is the only CI-side change
 # it needs.
 #
+# check-branch-containment joins for the reason verify:policy has no
+# `rules:`: it scopes itself on the ref it is handed and exits
+# 0 on every ref it does not judge, so it needs no job of its own and
+# stays runnable locally -- a `rules:`-gated job is neither.
+#
+# check-main-direct-push joins for the same reason: it judges only a
+# push to main and exits 0 everywhere else.
+#
+# check-version-sites is deliberately NOT here, although its branch
+# assertion is policy too. It runs through $(VERPY), which needs uv,
+# and verify:policy's image carries none. It also does not need to be:
+# release:validate has no `rules:`, installs uv, and runs it through
+# check-release on every pipeline, so the assertion already fires on
+# every main and dev push -- in the release stage rather than here.
+#
 # preflight-py lists fmt-check-toml directly so a Python-only
 # contributor gets the TOML check without running the rest of the
 # policy phase.
-lint-policy: fmt-check-toml lint-deny-rs render-changelog check-atomic-spec check-commit-messages check-release-notes
+lint-policy: fmt-check-toml lint-deny-rs render-changelog check-atomic-spec check-commit-messages \
+             check-release-notes check-branch-containment check-main-direct-push
 
 # Wraps scripts/check-atomic-spec-mr.sh, forwarding the optional positional
 # BASE/HEAD refs the way the script expects. Both are quoted so that
@@ -100,16 +115,17 @@ check-atomic-spec:
 check-commit-messages:
 	bash scripts/check-commit-messages.sh "$(BASE)" "$(HEAD)"
 
-test-rust: test-unit-rs test-integ-rs test-doc
-
-test-python: test-py
-
 # conformance-coverage runs last and always passes: it prints the
 # per-opcode coverage report into the CI log so the holes are visible on
 # every pipeline rather than only when someone runs the target by hand.
-# The check that can *fail* on coverage is the ratchet in
-# conformance/tests/coverage.rs, which conformance-rs already runs.
-check-parity: opcode-parity conformance example-smoke metering-parity conformance-coverage
+# The check that can *fail* on coverage is the ratchet in the xqvm vector
+# suite (xqvm/tests/vector_suite/coverage.rs), which test-integ-rs runs
+# along with every vector.
+test-rust: test-unit-rs test-integ-rs test-doc conformance-coverage
+
+# example-smoke runs every example end to end on the VM through the xquad
+# bindings, so it rides the Python job, which has the synced venv.
+test-python: test-py example-smoke
 
 # All three are alpine, handwritten-docs checks -- no uv, no generation, no
 # mdbook. Kept apart from check-docs-generated (which needs uv) so the two
@@ -155,6 +171,21 @@ check-version-sites:
 list-version-sites:
 	$(VERPY) scripts/check-version-sites.py --list
 
+# Writes every site in that list to VERSION, in its Cargo spelling
+# (`0.4.1-dev`). No site carries the PEP 440 form: the wheel's
+# `0.4.1.dev0` comes from maturin's conversion of xqffi/Cargo.toml.
+#
+# The lockfiles are not version sites and do not move on their own. Follow
+# with `cargo check`, `make regen-uv-lock`, and `cargo update -p xqvm
+# --manifest-path fixtures/pallet-xqvm/Cargo.toml`; the target prints the
+# same three.
+#
+# Every back-merge conflicts on these sites by construction, so the
+# resolution is this one command rather than one hand edit per site.
+#   make set-version VERSION=0.4.1-dev
+set-version:
+	$(VERPY) scripts/check-version-sites.py --set "$(VERSION)"
+
 # "Is the release artefact publishable": the tag/manifest version check,
 # crate dry-run packaging, and the Python distribution
 # build/check/smoke-install -- the questions CI's release:validate job
@@ -173,11 +204,10 @@ list-version-sites:
 # resolving xqasm's path+version dependency on xqvm. It replaces
 # scripts/validate-crate-publish.sh, deleted in this change.
 #
-# --workspace covers exactly xqvm, xqasm and xqcli. The workspace has
-# six members (Cargo.toml `members`); the other three carry
+# --workspace covers exactly xqvm and xqasm. The workspace has
+# four members (Cargo.toml `members`); the other two carry
 # publish = false and are skipped: xqffi (pyo3 cdylib, shipped as a
-# PyPI wheel), conformance (cross-implementation test harness) and
-# fixtures/xqvm-wasm (no_std build fixture). Enumerated in full because
+# PyPI wheel) and fixtures/xqvm-wasm (no_std build fixture). Enumerated in full because
 # this comment is the justification for using --workspace here at all,
 # and a reader auditing it against `members` should not find a member
 # it does not account for.
@@ -195,7 +225,7 @@ list-version-sites:
 # step fails on a method the tree plainly has.
 #
 # Both halves of that state have to go, because the dry-run writes to
-# both. Verifying xqcli resolves xqvm and xqasm through the temporary
+# both. Verifying xqasm resolves xqvm through the temporary
 # local registry rather than by path, and cargo extracts those .crate
 # files into $CARGO_HOME/registry/src/ -- the shared, cached one. Scoping
 # only CARGO_TARGET_DIR left that extraction pointed at the cache and the
@@ -219,11 +249,19 @@ check-crate-publish:
 
 # Needs maturin, twine and uv on PATH -- the same kind of prerequisite
 # note the hardware tiers below give for a CUDA device, a D-Wave QPU
-# token or a Metal-capable Mac. Builds the five distributions, runs
-# twine check, and smoke-installs each into a throwaway venv via
-# scripts/smoke-wheels.sh (wired into python-dists.sh's verify phase).
+# token or a Metal-capable Mac. Builds the xquad wheels and sdist, checks
+# the wheel contents, runs twine check, and smoke-installs the wheel into
+# a throwaway venv via scripts/smoke-wheels.sh (wired into
+# python-dists.sh's verify phase).
 check-python-dists:
 	bash scripts/python-dists.sh check
+
+# macOS arm64 hosts only. Builds the macOS arm64 and x86_64 wheels into
+# dist-macos/ and checks each in a clean venv (scripts/macos-wheels.sh). CI
+# runs it as release:macos-wheels, whose wheels release:pypi uploads. Not
+# part of check-release: release:validate runs on Linux.
+check-macos-wheels:
+	bash scripts/macos-wheels.sh
 
 # check-version-sites leads: it is sub-second, and on a tag pipeline the
 # decisive failure belongs at the top of a 75-minute job's log rather than
@@ -238,25 +276,26 @@ check-release: check-version-sites check-crate-publish check-python-dists
 # aggregates above so the two structures stay in sync by construction
 # rather than by discipline.
 #
-# preflight-rs is pure-Rust (no uv / maturin prereqs); preflight-py and
-# preflight-parity pull the deps-py maturin rebuild via their leaf
-# prereqs; preflight-docs needs uv for docs generation but not the
-# maturin rebuild. test-wasm and test-substrate-fixture are blocking CI
-# gates with no phase aggregate of their own (each is a single dedicated
-# CI job), so preflight-rs lists them as leaves alongside lint-rust and
-# test-rust -- omitting both here was a prior gap, not a deliberate
-# exclusion. Both CI jobs are path-gated (.gitlab/ci/test.yml's "Path
-# gating" section) while these targets are not: a local preflight runs
-# them unconditionally, so it still covers the case where the MR
+# preflight-rs is pure-Rust (no uv / maturin prereqs); preflight-py pulls
+# the deps-py sync (which rebuilds xqffi) via its leaf prereqs;
+# preflight-docs needs uv for docs generation but not the xqffi build.
+# test-wasm, test-substrate-fixture and lint-deny-fixture are blocking CI
+# gates with no phase aggregate of their own (each is a single dedicated CI
+# job), so preflight-rs lists them as leaves alongside lint-rust and
+# test-rust -- omitting the first two here was a prior gap, not a deliberate
+# exclusion. All three CI jobs are path-gated (the "Path gating" sections
+# of .gitlab/ci/test.yml and .gitlab/ci/verify.yml) while these targets
+# are not: a local preflight runs them unconditionally, so it still
+# covers the case where the MR
 # pipeline decided the diff could not reach them. Still excluded on
 # purpose: test-miri (not a CI gate, needs nightly; lives under Optional
 # Checks in the MR template), the hardware / SolverQuip tiers
 # (test-quip*, test-cuda, test-qpu, test-metal), which need a real
 # device, token or devnet and are driven by hand or a dedicated runner,
 # and preflight-release (below), which needs maturin/twine/uv and builds
-# five distributions into a throwaway venv on top of a full-verify
+# the xquad distribution into a throwaway venv on top of a full-verify
 # workspace packaging dry-run.
-preflight-rs: lint-rust lint-deny-rs test-rust test-wasm test-substrate-fixture
+preflight-rs: lint-rust lint-deny-rs lint-deny-fixture test-rust test-wasm test-substrate-fixture
 
 # check-uv-lock joins here because it is cheap and read-only (uv lock
 # --check does not sync, it only fails when uv.lock is stale against
@@ -275,15 +314,18 @@ preflight-rs: lint-rust lint-deny-rs test-rust test-wasm test-substrate-fixture
 # target/), so that is not a new constraint.
 #
 # check-xqffi-fresh is deliberately NOT here even though it is also a
-# Python check: it runs `uv sync --extra dwave` and a maturin rebuild,
-# which mutate the developer's own .venv/, and a preflight aggregate
+# Python check: it runs `uv sync --extra dwave`, which mutates the
+# developer's own .venv/, and a preflight aggregate
 # that leaves dwave-system installed in a contributor's working
 # environment as a side effect is a bad trade. It stays reachable only
 # as its own leaf target (make check-xqffi-fresh) and through its own
 # CI job (verify:xqffi).
-preflight-py: fmt-check-toml check-uv-lock lint-python test-py
-
-preflight-parity: check-parity
+#
+# check-stubs is here although CI runs it in that same verify:xqffi job:
+# it needs only the plain deps-py sync test-python already performs, so
+# it leaves .venv/ as a local preflight expects to find it. Mypy runs in
+# an overlay environment `uv run --with` builds outside .venv/.
+preflight-py: fmt-check-toml check-uv-lock lint-python test-python check-stubs
 
 preflight-docs: check-docs-generated check-docs-handwritten
 
@@ -295,32 +337,31 @@ preflight-docs: check-docs-generated check-docs-handwritten
 preflight-policy: lint-policy
 
 # Stays OUT of the plain preflight aggregate below, on purpose, matching
-# test-miri and the hardware tiers: check-release builds five
-# distributions and installs them into a throwaway venv, on top of the
+# test-miri and the hardware tiers: check-release builds the xquad
+# distribution and installs it into a throwaway venv, on top of the
 # workspace-wide cargo publish dry-run, so hanging it off preflight-rs
 # or the default `make preflight` would be an unwelcome surprise for a
 # contributor who just wants the fast local loop. Run it explicitly
 # before a release MR.
 preflight-release: check-release
 
-preflight: preflight-rs preflight-py preflight-parity preflight-docs preflight-policy
+preflight: preflight-rs preflight-py preflight-docs preflight-policy
 
 # -- Local setup ------------------------------------------------------------
 
 # Bootstrap everything a contributor needs to use the XQuad toolchain
 # locally:
-#   - Python workspace (xqvm_py, xqcp, xqsa, xqffi) synced into .venv/
-#     with the maturin-built xqffi extension; each package's editable
-#     install puts the repo root on sys.path, so any script in the
-#     repo can `import xqcp` etc.
-#   - Rust CLI installed as the `xquad` binary under ~/.cargo/bin/ so
-#     `xquad run …`, `xquad dism …`, etc. work from any shell.
+#   - the root xquad project (xqffi, xqcp, xqsa, xquad) synced into
+#     .venv/ as one editable maturin install; it puts the repo root on
+#     sys.path, so any script in the repo can `import xqcp` etc.
+#   - the `xquad` command, installed into .venv/bin/ by the same sync
+#     from the umbrella package's console script, so `uv run xquad vm
+#     run …` (or `xquad` with the venv active) works.
 #
 # Run once per environment; re-run after a pull that touches Rust
-# sources or workspace deps. Publishing / wheel distribution is out
+# sources or Python deps. Publishing / wheel distribution is out
 # of scope (see QUI-442).
 xquad: deps-py
-	cargo install --path xqcli --locked --force
 
 # -- Dependencies -----------------------------------------------------------
 
@@ -359,7 +400,7 @@ deps-miri:
 # contributor-facing target and the apt path does not exist on macOS:
 #   node on PATH        -> nothing to do, just log the resolved version so
 #                          runner image changes stay visible in job output
-#   no node, apt-get    -> install it (the rust:latest CI image ships none)
+#   no node, apt-get    -> install it (the default CI image ships none)
 #   no node, no apt-get -> stop here naming the platform's install route,
 #                          rather than dying on `apt-get: command not found`
 deps-wasm:
@@ -379,34 +420,39 @@ deps-wasm:
 	rustup target add wasm32-unknown-unknown
 	rustup target add wasm32v1-none
 
-# Sync the Python workspace (xqffi, xqvm_py, xqcp, xqsa) into .venv/
-# via uv. Assumes `uv` is already on $PATH; CI installs it in its
-# before_script.
+# Sync the root `xquad` project (xqffi, xqcp, xqsa, xquad in one
+# maturin build) into .venv/ via uv. Assumes `uv` is already on $PATH;
+# CI installs it in its before_script.
 #
-# `uv sync` alone can skip rebuilding the maturin-built xqffi cdylib
-# when Cargo source has changed but uv's editable-wheel cache is
-# still valid, leaving .venv/.../xqffi.*.so stale. An explicit
-# `maturin develop` after sync guarantees the extension matches
-# current Rust sources — essential for local runs of
-# `make example-smoke`, `make test-py`, etc.
+# The sync builds xqffi's cdylib through maturin, and rebuilds it
+# whenever its Rust inputs change: the root pyproject.toml lists them
+# as uv `cache-keys`. No separate `maturin develop` step is needed.
 #
-# `--locked` on that maturin call is the same contract every other
-# resolving cargo invocation in this file carries (see CONTRIBUTING.md,
-# "Dependencies and Lockfiles"), and it is worth naming here because
-# deps-py is the contributor bootstrap: a Cargo.lock that has drifted
-# from the manifests now fails `make deps-py` outright rather than being
-# quietly re-resolved into a different dependency set. Regenerate with
+# The project installs editable: a `.pth` puts the repo root on
+# sys.path, so scripts run from sibling directories (examples/,
+# scripts/) can `import xqcp` etc., and a Python edit is live with no
+# reinstall. maturin builds the extension into xqffi/xqffi.*.so in
+# the tree, which no cache-key tracks (a key on it would rebuild on
+# every sync). So after a `git clean` that spares .venv/, uv sees
+# unchanged inputs, reports nothing to do, and `import xqffi` fails
+# with `No module named 'xqffi.xqffi'`. scripts/ensure-xqffi.sh
+# reinstalls the project when the extension is missing, and every
+# target here that runs its own `uv sync` calls it next; by hand the
+# fix is `uv sync --reinstall-package xquad`.
+#
+# That build runs `cargo --locked --profile dev` (the root
+# pyproject.toml's `config-settings-package`, which explains the
+# profile).
+# `--locked` is the same contract every other resolving cargo
+# invocation in this file carries (see CONTRIBUTING.md, "Dependencies
+# and Lockfiles"). It is worth naming here because deps-py is the
+# contributor bootstrap: a Cargo.lock that has drifted from the
+# manifests fails `make deps-py` outright rather than being quietly
+# re-resolved into a different dependency set. Regenerate with
 # `cargo check` and commit the result.
-#
-# Each package's pyproject.toml sets `dev-mode-dirs = [".."]`, so its
-# editable install puts the repo root on sys.path rather than just
-# the package directory (a flat-layout quirk: without it, only
-# /repo/xqcp would be importable, not /repo). That's what lets
-# scripts run from sibling directories (examples/, scripts/) `import
-# xqcp` etc.
 deps-py:
 	uv sync
-	uv run --active maturin develop --locked --manifest-path xqffi/Cargo.toml
+	@bash scripts/ensure-xqffi.sh
 
 # Point git at the repo-tracked .githooks/ directory so the pre-commit
 # hook runs on every commit. Run once per clone; bypass ad hoc with
@@ -421,8 +467,8 @@ install-hooks:
 
 # Pinned ruff version for the uvx invocations below (fmt-py, fmt-check-py,
 # lint-py). `uvx` fetches an isolated ruff install rather than running
-# through the project's own `uv run`, which -- because xqffi is a uv
-# workspace member -- would trigger `uv sync` and, with it, a full
+# through the project's own `uv run`, which -- because the root project
+# builds xqffi -- would trigger `uv sync` and, with it, a full
 # maturin build of xqffi's cdylib just to check Python formatting. An
 # unpinned `uvx ruff` would drift from uv.lock's resolved ruff version and
 # could break CI on an unrelated upstream release; keep this in sync with
@@ -436,6 +482,12 @@ RUFF_VERSION := 0.15.16
 # by-hand-with-uv.lock upkeep as RUFF_VERSION above.
 PYYAML_VERSION := 6.0.3
 
+# Pinned mypy version for check-stubs, which runs mypy's stubtest. Not a
+# dev-group dependency in pyproject.toml, so not in uv.lock either: like
+# ruff above it is fetched on demand at this pin, and nothing else has to
+# be kept in step with it.
+MYPY_VERSION := 2.4.0
+
 # Pinned Vale version for check-docs-prose. The single source of truth for
 # it: the `vale` fragment in .gitlab/ci/setup.yml greps this line out of the
 # Makefile to build the release URL, the same Makefile-as-source-of-truth
@@ -447,9 +499,10 @@ PYYAML_VERSION := 6.0.3
 # `uvx <tool>@<version>`; Rust CLIs pin in scripts/cargo-tools.lock and
 # install through cargo. Vale is a Go binary distributed as a release
 # tarball, so it follows the third pattern already used for uv and
-# release-cli: a pinned version plus a curl fetch. Locally it is whatever
-# `vale` is on PATH -- nothing installs it for you, and scripts/lint-prose.sh
-# says so when it is missing.
+# release-cli: a pinned version plus a curl fetch. scripts/lint-prose.sh
+# reads this line the same way and runs no other version: a `vale` on PATH
+# that reports it, else the release tarball fetched and cached under
+# ${XDG_CACHE_HOME:-~/.cache}/xquad/vale/<version>/.
 VALE_VERSION := 3.15.1
 
 # Pinned uv version. The single source of truth for it: .gitlab/ci/setup.yml
@@ -457,18 +510,26 @@ VALE_VERSION := 3.15.1
 # (https://astral.sh/uv/${UV_VERSION}/install.sh), exactly the way
 # .githooks/pre-commit already greps RUFF_VERSION out of this same file
 # rather than hardcoding a second copy of the pin. There is no
-# TOOLCHAIN_IMAGE-style precedent in this repo for pinning a tool version
-# (the three floating CI image tags -- rust:latest, alpine:3, and the
-# gitlab-org/cli image -- are a separate, out-of-scope finding); this
-# Makefile-as-source-of-truth pattern is the real in-repo precedent.
+# TOOLCHAIN_IMAGE-style precedent in this repo for pinning a tool version;
+# this Makefile-as-source-of-truth pattern is the real in-repo precedent.
 # 0.11.7 is the version the reference developer machine runs today.
 #
-# Unlike RUFF_VERSION, this pin binds CI only. `uvx ruff@$(RUFF_VERSION)`
-# installs ruff on the local side too, but nothing can install uv through
-# uv, so a contributor runs whatever uv is on their PATH. check-uv-lock
-# warns when that differs from this value -- see its comment for why a
-# warning rather than a gate.
+# Locally a contributor runs whatever uv is on their PATH, and only one
+# target pins it: regen-uv-lock writes uv.lock through
+# `uvx uv@$(UV_VERSION)`, because a newer uv rewrites the lock to a newer
+# revision that CI's uv then reads as current. check-uv-lock reads the
+# lock with the PATH uv and warns when that differs from this value --
+# see its comment for why a warning rather than a gate.
 UV_VERSION := 0.11.7
+
+# Pinned maturin version for the release wheels. Every platform builds with
+# this one: .gitlab/ci/setup.yml's `python-publish` fragment installs it for
+# the Linux wheels, and scripts/macos-wheels.sh runs it through uvx for the
+# macOS wheels (QUI-2174). The wheels' platform tags come from what maturin
+# does, so a new release must not change them unreviewed. Local editable
+# installs are not pinned by this: they take maturin from the root
+# pyproject.toml's build-system range.
+MATURIN_VERSION := 1.16.0
 
 fmt: fmt-rs fmt-toml fmt-py
 
@@ -479,7 +540,7 @@ fmt-toml:
 	taplo fmt
 
 fmt-py:
-	uvx ruff@$(RUFF_VERSION) format xqvm_py xqcp xqsa xqffi xquad examples scripts
+	uvx ruff@$(RUFF_VERSION) format xqcp xqsa xqffi xquad examples scripts
 
 fmt-check: fmt-check-rs fmt-check-toml fmt-check-py
 
@@ -490,12 +551,15 @@ fmt-check-toml:
 	taplo fmt --check
 
 fmt-check-py:
-	uvx ruff@$(RUFF_VERSION) format --check xqvm_py xqcp xqsa xqffi xquad examples scripts
+	uvx ruff@$(RUFF_VERSION) format --check xqcp xqsa xqffi xquad examples scripts
 
 # -- Lints ------------------------------------------------------------------
 
 lint: lint-clippy lint-doc lint-deny-rs lint-py fmt-check
 
+# Also the opcode-table check: compiling xqvm runs build.rs, and
+# parity.rs asserts the table it generates from xqvm/opcodes.yaml against
+# the opcodes! x-macro in a const context.
 lint-clippy:
 	cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
@@ -505,8 +569,23 @@ lint-doc:
 lint-deny-rs:
 	cargo deny --locked check
 
+# cargo-deny over the standalone pallet fixture (fixtures/pallet-xqvm),
+# which the root invocation above cannot see. The fixture carries its own
+# deny.toml (its header says why); the first recipe line fails when that
+# file's [bans].deny list drifts from the root one, which is the one part
+# of the two policies that must stay identical.
+#
+# Not a lint-policy prerequisite: resolving the fixture graph needs the
+# polkadot-sdk git checkout, a download verify:policy has no cache for.
+# CI runs it in its own path-gated job, verify:substrate-deny.
+lint-deny-fixture:
+	@test "$$(taplo get -f deny.toml -o json bans.deny)" = \
+	      "$$(taplo get -f fixtures/pallet-xqvm/deny.toml -o json bans.deny)" || \
+	    { echo "fixtures/pallet-xqvm/deny.toml [bans].deny differs from deny.toml; edit both together" >&2; exit 1; }
+	cargo deny --locked --manifest-path fixtures/pallet-xqvm/Cargo.toml check --config fixtures/pallet-xqvm/deny.toml
+
 lint-py:
-	uvx ruff@$(RUFF_VERSION) check xqvm_py xqcp xqsa xqffi xquad examples scripts
+	uvx ruff@$(RUFF_VERSION) check xqcp xqsa xqffi xquad examples scripts
 
 # `uv lock --check` is read-only -- it is an alias of `uv sync --locked`
 # with no environment sync at all, and fails when uv.lock is stale
@@ -534,9 +613,22 @@ check-uv-lock:
 	@have="$$(uv --version 2>/dev/null | awk '{print $$2}')"; \
 	if [ -n "$${have}" ] && [ "$${have}" != "$(UV_VERSION)" ]; then \
 		echo "warning: local uv $${have} != pinned $(UV_VERSION) (Makefile UV_VERSION, installed by CI);" >&2; \
-		echo "         a uv.lock disagreement with CI may be a resolver difference, not a stale lock" >&2; \
+		echo "         a uv.lock disagreement with CI may be a resolver difference, not a stale lock;" >&2; \
+		echo "         regenerate it with \`make regen-uv-lock\`, which runs the pinned uv" >&2; \
 	fi
 	uv lock --check
+
+# Regenerates uv.lock with the pinned uv rather than the one on PATH. A
+# newer uv writes a newer lock revision: a local 0.13.5 moved uv.lock from
+# revision 3 to 5 during the v0.5.2 cut. CI's uv reads that lock as
+# current, so the change is never caught and never undone. uv is
+# published on PyPI, so `uvx` fetches and runs the pin like any other
+# tool. Every documented `uv lock` step (version bumps, back-merges,
+# lockfile conflicts) goes through this target. Run it after `cargo
+# check`: uv asks maturin for the xquad project's metadata, and maturin reads
+# Cargo.lock with `--locked`.
+regen-uv-lock:
+	uvx uv@$(UV_VERSION) lock
 
 # -- Tests ------------------------------------------------------------------
 
@@ -545,13 +637,8 @@ test: test-unit-rs test-integ-rs test-doc test-py
 test-unit-rs:
 	cargo nextest run --locked --workspace --all-features --lib --cargo-profile ci-test
 
-# xquad-conformance is excluded here because its `python` feature gates
-# a test file that shells out to `uv run python -m xqvm_py`, and the
-# test:rust CI job does not install uv. The conformance suite has its
-# own dedicated job (verify:parity) that covers both runtimes with
-# the proper before_script setup.
 test-integ-rs:
-	cargo nextest run --locked --workspace --exclude xquad-conformance --all-features --test '*' --cargo-profile ci-test
+	cargo nextest run --locked --workspace --all-features --test '*' --cargo-profile ci-test
 
 # nextest cannot execute rustdoc doctests, so they are driven by the
 # built-in test harness on a dedicated target.
@@ -561,23 +648,19 @@ test-doc:
 test-miri: deps-miri
 	cargo +nightly miri test --locked --workspace --all-features
 
-# `uv run pytest` alone skips rebuilding xqffi's maturin-built cdylib
-# when Rust sources have changed (uv's editable-wheel cache masks the
-# edit). Depend on deps-py so a fresh maturin develop runs first. CI does
-# NOT get this for free from the job's before_script -- `.python`'s
-# before_script is a bare `uv sync`, with no maturin step at all (see
-# setup.yml's `.fragments.uv-sync`). `test:python` only gets the rebuild
-# because its script is `make -k test-py`, which pulls it in through this
-# deps-py prerequisite; a job that called pytest directly would silently
-# run against a stale cdylib.
+# Depends on deps-py so the project, and with it xqffi's cdylib, is
+# synced to this tree before pytest starts. `--no-sync` then keeps the
+# pytest call from re-resolving the environment it was just given.
 # Excludes the hardware-backed solver tests (cuda/qpu/metal); those run in
 # their own GPU/QPU runner jobs (.gitlab/ci/hardware.yml) where they hard-fail
 # on a missing device/token rather than skip. Also excludes the Quip signing
 # tests (quip), which need the `[quip]` extra and run in the dedicated
 # `test:quip` job (.gitlab/ci/test.yml). This job runs everywhere, so it must
 # deselect them or they would run unconfigured in CI.
+# The real quip-cpu-sa binary tests (quip_cpu) are deselected too; run them on
+# their own with `-m quip_cpu` and XQSA_QUIP_CPU_SA set.
 test-py: deps-py
-	uv run --no-sync pytest xqvm_py/tests xqcp/tests xqsa/tests xquad/tests scripts/tests -m "not cuda and not qpu and not metal and not quip"
+	uv run --no-sync pytest xqcp/tests xqsa/tests xquad/tests scripts/tests -m "not cuda and not qpu and not metal and not quip and not quip_cpu"
 
 # Run the WASM no_std correctness tests (fixtures/xqvm-wasm).
 # Two gates in sequence:
@@ -601,96 +684,78 @@ test-substrate-fixture:
 	cargo test --locked --manifest-path fixtures/pallet-xqvm/Cargo.toml
 
 # Full SolverQuip sweep -- the signing tests plus the live-devnet end-to-end
-# suite. Run this when an MR changes SolverQuip (xqsa/quip*.py); it is the
+# suite. Run this when an MR changes SolverQuip (xqsa/quip/); it is the
 # Optional Check the MR template names. Opt-in and NOT part of `make test` /
 # preflight: the e2e leaf needs a running Quip devnet and hard-errors without
 # QUIP_RPC_URL, so drive it with the devnet env vars set (see test-quip-e2e):
 #
 #   make test-quip \
-#       QUIP_RPC_URL=ws://127.0.0.1:9944 \
-#       QUIP_FAUCET_URL=http://127.0.0.1:8087
+#       QUIP_RPC_URL=ws://localhost:20049/rpc \
+#       QUIP_FAUCET_URL=http://localhost:20049/api/faucet
 test-quip: test-quip-sign test-quip-e2e
 
-# Run the quip-marked signing tests (xqsa/tests/test_quip_signing.py): the
+# Run the quip-marked signing tests (xqsa/tests/quip/test_signing.py): the
 # pure-Python SCALE / keystore / extrinsic tests that need the `[quip]` extra
 # and so are deselected by `make test-py` (`-m "not ... quip"`). This is the
 # local leaf for the CI `test:quip` job (.gitlab/ci/test.yml).
 #
-# Three-step shape, matching scripts/run-hardware-tests.sh:59-77 rather
-# than test-py's `deps-py` + `uv run --no-sync` pair (QUI-1199 asked for
-# the latter; it does not work here, see below):
-#   1. `uv sync --extra quip` -- extras-bearing sync. setup.yml:256-267
-#      names test:quip the SOLE writer of the quip extra's cache
-#      contents, and it holds that role only because this call performs
-#      its own sync (it pulls in the quip_signer wheel neither test:python
-#      nor verify:parity install). Swapping in a `deps-py` prerequisite
-#      plus `--no-sync` here, as the ticket's literal text suggested,
-#      removes that sync and the cache-writer role with it.
-#   2. `uv run --no-sync maturin develop --manifest-path xqffi/Cargo.toml`
-#      -- explicit rebuild, so this job never runs against a cdylib
-#      staled by step 1's editable-wheel cache restore, the same problem
-#      test-py's deps-py prerequisite solves for that job.
-#   3. `uv run --no-sync pytest ...` -- `--no-sync` here is load-bearing,
-#      not decorative: a bare `uv run --extra quip pytest ...` re-syncs
-#      the workspace and, per run-hardware-tests.sh:66-69, reverts xqffi
-#      to the cached editable wheel, silently undoing step 2's rebuild
-#      and reintroducing the exact stale-cdylib bug this reshape exists
-#      to close.
+# Two-step shape, matching scripts/run-hardware-tests.sh rather than
+# test-py's `deps-py` + `uv run --no-sync` pair:
+#   1. `uv sync --extra quip` -- extras-bearing sync, which also rebuilds
+#      xqffi when its Rust inputs changed. setup.yml names test:quip the
+#      SOLE writer of the quip extra's cache contents, and it holds that
+#      role only because this call performs its own sync (it pulls in the
+#      quip_signer wheel test:python does not install). A `deps-py`
+#      prerequisite would sync without the extra and drop that role.
+#   2. `uv run --no-sync pytest ...` -- runs in the environment step 1
+#      wrote, with no second resolve.
 test-quip-sign:
 	uv sync --extra quip
-	uv run --no-sync maturin develop --locked --manifest-path xqffi/Cargo.toml
-	uv run --no-sync pytest xqsa/tests/test_quip_signing.py -m quip
+	@bash scripts/ensure-xqffi.sh --extra quip
+	uv run --no-sync pytest xqsa/tests/quip/test_signing.py -m quip
 
 # Live Quip Network devnet end-to-end tests for SolverQuip
-# (xqsa/tests/test_quip_live.py) -- the chain-backed sibling of
+# (xqsa/tests/quip/test_live.py) -- the chain-backed sibling of
 # `test-quip-sign`. Opt-in and deliberately NOT part of `make test` /
 # preflight: like the cuda / qpu / metal hardware tiers they need a running
 # Quip devnet, so they are driven by hand or a dedicated runner. Point the two
 # env vars at the devnet's RPC + faucet:
 #
 #   make test-quip-e2e \
-#       QUIP_RPC_URL=ws://127.0.0.1:9944 \
-#       QUIP_FAUCET_URL=http://127.0.0.1:8087
+#       QUIP_RPC_URL=ws://localhost:20049/rpc \
+#       QUIP_FAUCET_URL=http://localhost:20049/api/faucet
 #
 # QUIP_RPC_URL gates the whole module (unset -> every test skips), so the
 # target hard-errors when it is missing rather than reporting a hollow, all-
-# skipped pass. QUIP_FAUCET_URL is optional but needed for the funded submit
-# and end-to-end tiers; without it only the read-only connectivity tests run.
+# skipped pass. QUIP_FAUCET_URL is optional but needed for the funded tier;
+# without it only the read-only connectivity tests run.
 #
-# Same three-step shape as test-quip-sign above, for the same reason:
-# extras-bearing sync to preserve the cache-writer role, an explicit
-# maturin rebuild for a fresh cdylib, `--no-sync` on the pytest call so
-# that rebuild is not immediately reverted. See test-quip-sign's comment
-# for the full rationale; not repeated here.
+# Same two-step shape as test-quip-sign above, for the same reason. See
+# its comment; not repeated here.
 test-quip-e2e:
 	@if [ -z "$(QUIP_RPC_URL)" ]; then \
-		echo "error: QUIP_RPC_URL is required (e.g. make test-quip-e2e QUIP_RPC_URL=ws://127.0.0.1:9944 QUIP_FAUCET_URL=http://127.0.0.1:8087)" >&2; \
+		echo "error: QUIP_RPC_URL is required (e.g. make test-quip-e2e QUIP_RPC_URL=ws://localhost:20049/rpc QUIP_FAUCET_URL=http://localhost:20049/api/faucet)" >&2; \
 		exit 2; \
 	fi
 	uv sync --extra quip
-	uv run --no-sync maturin develop --locked --manifest-path xqffi/Cargo.toml
+	@bash scripts/ensure-xqffi.sh --extra quip
 	QUIP_RPC_URL="$(QUIP_RPC_URL)" QUIP_FAUCET_URL="$(QUIP_FAUCET_URL)" \
-		uv run --no-sync pytest xqsa/tests/test_quip_live.py -m quip -v
+		uv run --no-sync pytest xqsa/tests/quip/test_live.py -m quip -v -rs
 
 # Real-hardware xqsa solver tests -- CUDA, D-Wave QPU, Apple Metal -- each
 # exercising the encode -> solve -> verify -> decode pipeline against an
 # actual device rather than the mocked unit tests in `make test-py`. Each
 # delegates to scripts/run-hardware-tests.sh <kind>, which syncs that
-# solver's extra, rebuilds xqffi's cdylib through maturin (a plain `uv sync`
-# reinstalls it from uv's editable-wheel cache, which is stale whenever only
-# Rust sources changed -- the same trap deps-py above documents), preflights
-# the device/token before running (hard-erroring on a missing GPU or API
+# solver's extra (which rebuilds xqffi's cdylib when its Rust inputs
+# changed, as deps-py above describes), preflights the device/token before running (hard-erroring on a missing GPU or API
 # token rather than letting the tests skip themselves quietly) and treats a
 # pytest "collected zero tests" result as a failure rather than a hollow
 # pass; see that script for the full rationale.
 #
-# These three are NOT `deps-py` prerequisites and must not become them.
-# deps-py's `uv sync` carries no extra, so ordered before the script it
-# would rebuild xqffi and then have the script's own `uv sync --extra
-# <solver>` reinstall the stale one straight back over it, and ordered after
-# it would prune the extra. The rebuild has to sit between the extra-bearing
-# sync and pytest, which is why it lives in the script rather than being
-# reused from deps-py.
+# These three are NOT `deps-py` prerequisites and must not become them:
+# deps-py's `uv sync` carries no extra, so it would only add a sync the
+# script's own `uv sync --extra <solver>` replaces, and ordered after it
+# would prune the extra.
 #
 # Opt-in and deliberately NOT part of `make test` / preflight, same policy
 # as test-quip-sign / test-quip-e2e above: each needs a real GPU, a D-Wave
@@ -712,10 +777,10 @@ test-qpu:
 test-metal:
 	bash scripts/run-hardware-tests.sh metal
 
-# Asserts the xqffi cdylib xquad actually loads is fresh: build it from
+# Asserts the xqffi cdylib xquad actually loads is fresh: sync it from
 # current Rust sources, then prove by runtime import that the result
 # still satisfies the Python surface. `xquad/__init__.py` eagerly imports
-# `asm`, `program`, `verifier` and `vm`, each doing a top-level `from
+# `asm`, `program`, `checker` and `vm`, each doing a top-level `from
 # xqffi.* import <symbol>`, so a bare `import xquad` genuinely exercises
 # the compiled extension and binds nine concrete symbols across those
 # four submodules. If any of them fails to resolve, the cdylib xqffi
@@ -723,16 +788,15 @@ test-metal:
 # the fresh-cdylib guarantee QUI-1199 exists to make systematic rather
 # than hand-enforced at each quip/hardware call site.
 #
-# The maturin step is what binds the assertion to *this* tree, and it is
-# not optional: `uv sync` does not rebuild the cdylib when only Rust
-# sources changed, it reinstalls xqffi from uv's editable-wheel cache,
-# which those sources do not invalidate (run-hardware-tests.sh:12 and
-# deps-py above document the same trap). Without the rebuild this target
-# would import whatever wheel the sync restored and report it fresh --
-# a check that cannot fail, which is worse than no check. Hence the same
-# three-step shape as test-quip-sign / test-quip-e2e above and
-# run-hardware-tests.sh: extras-bearing sync, explicit maturin rebuild,
-# `--no-sync` on everything after it so the rebuild is not reverted.
+# Locally, what binds the assertion to *this* tree is the `cache-keys`
+# list in the root pyproject.toml: the sync rebuilds the cdylib when a listed
+# Rust input changed, and reuses uv's cached build otherwise. This check
+# does NOT prove that list is complete. A fresh clone (every CI run) gives
+# every file a new modification time, so the sync rebuilds whatever the
+# list holds; a Rust input missing from it only bites a local checkout
+# whose sole change is that file. Same two-step shape as test-quip-sign / test-quip-e2e above
+# and run-hardware-tests.sh: extras-bearing sync, then `--no-sync` on
+# everything after it.
 #
 # `dwave` is the extra to sync, not `cuda` or `metal`: dwave-system
 # installs on a plain Linux runner with no device attached, cuda pulls a
@@ -756,66 +820,62 @@ test-metal:
 # the rest of local dev expects.
 check-xqffi-fresh:
 	uv sync --extra dwave
-	uv run --no-sync maturin develop --locked --manifest-path xqffi/Cargo.toml
+	@bash scripts/ensure-xqffi.sh --extra dwave
 	uv run --no-sync python -c \
 		"import xquad; \
 		syms = [xquad.asm.assemble_source, xquad.asm.disassemble, xquad.asm.parse_xqasm, \
 		xquad.program.Vm, xquad.vm.DEFAULT_STEP_LIMIT, xquad.program.XqmxModel, \
-		xquad.program.XqmxSample, xquad.verifier.verify, xquad.verifier.verify_source]; \
+		xquad.program.XqmxSample, xquad.checker.check, xquad.checker.check_source]; \
 		assert all(s is not None for s in syms), 'xqffi symbol failed to resolve'; \
 		print(f'xqffi fresh: {len(syms)} symbols resolved')"
 
+# Asserts the hand-written type stubs in xqffi/ describe
+# the extension deps-py just built (QUI-1506). Two checks, because neither
+# covers the other:
+#
+#   1. mypy's stubtest imports xqffi and compares every name, signature,
+#      parameter name and default in the stubs against the runtime
+#      module. A method added to xqffi/src/vm.rs and not to vm.pyi, or an
+#      argument renamed in one and not the other, fails here.
+#   2. scripts/check-fault-docstrings.py compares the docstring of each
+#      fault class in vm.pyi with the one xqffi/src/fault.rs gives it.
+#      stubtest does not read docstrings at all, so the stub's copy of
+#      fault.rs would otherwise drift silently.
+#
+# `uv run --no-sync --with mypy==...` layers mypy over the synced .venv/
+# in a separate, cached environment: stubtest needs the project's xqffi
+# importable, which `uvx` (isolated from the project) cannot give it, and
+# `--no-sync` keeps uv from swapping the build deps-py just made for a
+# cached wheel. CI runs this in verify:xqffi (.gitlab/ci/verify.yml).
+check-stubs: deps-py
+	uv run --no-sync --with mypy==$(MYPY_VERSION) python -m mypy.stubtest xqffi
+	uv run --no-sync python scripts/check-fault-docstrings.py
+
 # -- Conformance ------------------------------------------------------------
 
-# Cross-implementation parity (opcode table, spec conformance vectors).
-# `cargo build -p xqvm` exercises the compile-time YAML ↔ opcodes! macro
-# check via xqvm/build.rs; the Python script covers the xqvm_py side.
-opcode-parity: opcode-parity-rs opcode-parity-py
-
-opcode-parity-rs:
-	cargo build --locked -p xqvm
-
-# `deps-py` + `--no-sync` for the same reason as `test-py` and
-# `example-smoke`: a bare `uv run` re-syncs the workspace and reinstalls
-# xqffi from uv's editable-wheel cache, which is not invalidated by changes
-# to Rust sources. That silently replaces the maturin-built extension with a
-# stale one for every target that runs after it in the same `make` -- which
-# is how `make preflight` could reach `example-smoke` with an xqffi older
-# than the tree it just tested.
-opcode-parity-py: deps-py
-	uv run --no-sync python scripts/check-opcode-parity.py
-
-# Cross-checks the step-cost constants across xqvm/src/metering.rs,
-# xqvm_py/metering.py, and spec/xqvm/METERING.md -- the same "generated
-# code vs. handwritten mirror vs. spec table" shape as opcode-parity-py,
-# for the metering constants instead of the opcode table.
-metering-parity: deps-py
-	uv run --no-sync python scripts/check-metering-parity.py
-
-conformance: conformance-rs conformance-py
-
-conformance-rs:
-	cargo test --locked -p xquad-conformance --no-default-features --features rust
-
-# The Python side (run by CI's verify:parity job) shells out to
-# `uv run python -m xqvm_py run` from within the Rust test; the xqffi
-# extension (maturin-built) and xqvm_py (editable) must both be
-# installed in .venv/ first.
-conformance-py: deps-py
-	cargo test --locked -p xquad-conformance --no-default-features --features python
+# The specification vectors under xqvm/tests/vectors/, run on the VM. The
+# same test target runs under test-integ-rs; this is the short spelling
+# for running only the vectors.
+conformance:
+	cargo test --locked -p xqvm --test vectors
 
 # Per-opcode vector coverage: which of the 93 opcodes no vector covers.
-# Reports only. The ratchet that stops coverage regressing is a test
-# (conformance/tests/coverage.rs) and so already runs under
-# conformance-rs; this target is for reading the list.
+# Reports only. The ratchet that stops coverage regressing is a test in
+# the same target and so already runs under `conformance`; this target is
+# for reading the list.
+#
+# Spelled like test-integ-rs (`--workspace --all-features`, the `ci-test`
+# profile) so that under test-rust it reuses that build instead of
+# compiling the workspace again. `-p xqvm` alone would unify features
+# differently and rebuild xqvm and xqasm.
 conformance-coverage:
-	cargo run --locked -q -p xquad-conformance -- --coverage
+	cargo test --locked -q --workspace --all-features --profile ci-test --test vectors -- --ignored --exact coverage::report --nocapture
 
 # -- Dev ergonomics ---------------------------------------------------------
 
 # Open a Python REPL with the xqffi extension fresh and the
-# workspace packages (xqvm_py, xqcp, xqsa) importable. Depends on
-# deps-py so the .so and per-package .pth files stay current;
+# packages (xqcp, xqsa, xquad) importable. Depends on deps-py so the
+# .so and the project's .pth file stay current;
 # `uv run --no-sync` skips the implicit sync that would otherwise
 # revert maturin's fresh extension build to a cached wheel.
 repl: deps-py
@@ -823,11 +883,11 @@ repl: deps-py
 
 # -- Examples ---------------------------------------------------------------
 
-# Run each top-level example on both the Python and the Rust XQVM
-# interpreters with the canonical seed and check each finds a valid
-# solution (valid == 1). The check is invariant-based rather than a
-# golden-file diff: simulated annealing is sensitive to BQM construction
-# order, so the two paths can land on different but equally valid optima.
+# Run each top-level example on the XQVM with the canonical seed and
+# check each finds a valid solution (valid == 1). The check is
+# invariant-based rather than a golden-file diff: simulated annealing is
+# sensitive to BQM construction order, so a change there can land on a
+# different but equally valid optimum.
 example-smoke: deps-py
 	uv run --no-sync python scripts/example-smoke.py
 
@@ -846,19 +906,15 @@ build-docs:
 	sh scripts/check-mermaid-render.sh
 
 # Both generators (scripts/gen-bytecode-docs.py, scripts/gen-example-docs.py)
-# import only scripts/_docsgen.py and PyYAML -- no workspace package, so
+# import only scripts/_docsgen.py and PyYAML -- no project package, so
 # they don't need `uv sync` (which would build xqffi's cdylib through
 # maturin just to diff some YAML against some Markdown). `--no-project`
 # skips project/workspace discovery; `--isolated` on top of that is what
 # actually guarantees an ephemeral, PyYAML-only environment rather than
 # reusing whatever venv uv finds by walking up parent directories.
-#
-# scripts/check-opcode-parity.py is NOT run through this: it lazily imports
-# xqvm_py.opcodes (see the opcode-parity-py target below), so it genuinely
-# needs the full workspace synced.
 DOCSGEN := uv run --no-project --isolated --with pyyaml==$(PYYAML_VERSION) python
 
-# Regenerate generated documentation from conformance/opcodes.yaml and
+# Regenerate generated documentation from xqvm/opcodes.yaml and
 # examples/manifest.yaml.
 regen-docs: regen-docs-opcodes regen-docs-examples
 
@@ -936,7 +992,7 @@ changelog:
 render-changelog:
 	git-cliff --config cliff.toml --output /dev/null
 
-# Wraps scripts/check-release-notes.sh, which renders every non-rc tag's
+# Wraps scripts/check-release-notes.sh, which renders every release tag's
 # PREV..tag range (the same range changelog-release derives below, for
 # every past tag rather than just the one VERSION names) and asserts
 # each render yields exactly one `## [` heading. render-changelog above
@@ -951,6 +1007,26 @@ render-changelog:
 # wrong reason.
 check-release-notes:
 	bash scripts/check-release-notes.sh
+
+# Wraps scripts/check-branch-containment.sh, which asserts the two-branch
+# protocol's one invariant: dev contains the highest release tag on
+# origin/main, and every release branch contains origin/main itself
+# (docs/guide/gitflow-protocol.md).
+#
+# Takes no arguments. The script reads the ref from the environment and
+# judges only dev and release/*, so a local run on any other branch is a
+# no-op that prints why. It needs origin/main fetched, which verify:policy
+# does in its before_script and a local clone usually has.
+check-branch-containment:
+	bash scripts/check-branch-containment.sh
+
+# Wraps scripts/check-main-direct-push.sh, which fails a push to main
+# that lands anything other than a merge request's merge commit or a
+# version-only bump (docs/guide/gitflow-protocol.md). Judges nothing off
+# main. To judge a range by hand:
+#   bash scripts/check-main-direct-push.sh v0.4.0..origin/main
+check-main-direct-push:
+	bash scripts/check-main-direct-push.sh
 
 # Generate the changelog / release notes for a tagged release.
 # Invoked from `release:notes` in .gitlab/ci/release.yml with
@@ -1016,15 +1092,21 @@ check-release-notes:
 # separately via --tag, so the rendered section is labelled with the
 # version being previewed rather than "unreleased").
 #
-# `--exclude='*-rc*'` is what keeps an rc tag from becoming the lower
-# bound of a release's range: an rc predecessor is passed over in favour
-# of the last real release, so the rc's own commits stay inside the
-# range and fold into the next real release's notes.
+# `--exclude='*-*'` is what keeps a prerelease tag from becoming the
+# lower bound of a release's range: a prerelease predecessor is passed
+# over in favour of the last real release, so its own commits stay
+# inside the range and fold into the next real release's notes.
+# `--exclude` takes a glob rather than a regex, and `*-*` is how
+# tag_pattern's "three numeric fields and nothing else" is spelled in
+# one: a release tag carries no hyphen and every prerelease spelling
+# does. It read `*-rc*` until QUI-1256, which was the same denylist
+# mistake in a second place -- a `-beta` predecessor would have bounded
+# the range and dropped every commit before it from the notes.
 #
 # It pairs with cliff.toml's `tag_pattern` (NOT its `skip_tags`), which
 # does the same job for the upper half -- git-cliff does not recognise
-# rc tags as releases at all, so one cannot become a boundary inside the
-# range either. Both halves are needed: this one is git's view of which
+# prerelease tags as releases at all, so one cannot become a boundary
+# inside the range either. Both halves are needed: this one is git's view of which
 # tag `prev` resolves to, that one is git-cliff's view of which tags
 # split a range. See cliff.toml's tag_pattern comment for why
 # `skip_tags` is not sufficient there.
@@ -1059,14 +1141,14 @@ changelog-release:
 		exit 2; \
 	fi; \
 	if git rev-parse -q --verify "$${VERSION}" >/dev/null 2>&1; then \
-		prev="$$(git describe --tags --abbrev=0 --exclude='*-rc*' "$${VERSION}^" 2>/dev/null || true)"; \
+		prev="$$(git describe --tags --abbrev=0 --exclude='*-*' "$${VERSION}^" 2>/dev/null || true)"; \
 		range="$${prev}..$${VERSION}"; \
 	else \
-		prev="$$(git describe --tags --abbrev=0 --exclude='*-rc*' HEAD 2>/dev/null || true)"; \
+		prev="$$(git describe --tags --abbrev=0 --exclude='*-*' HEAD 2>/dev/null || true)"; \
 		range="$${prev}..HEAD"; \
 	fi; \
 	if [ -z "$${prev}" ]; then \
-		echo "error: no predecessor tag found for VERSION=$${VERSION} (git describe --tags --abbrev=0 --exclude='*-rc*' <ref> returned nothing); changelog-release needs at least one earlier non-rc tag to bound the range" >&2; \
+		echo "error: no predecessor tag found for VERSION=$${VERSION} (git describe --tags --abbrev=0 --exclude='*-*' <ref> returned nothing); changelog-release needs at least one earlier release tag to bound the range" >&2; \
 		exit 2; \
 	fi; \
 	echo "changelog-release: rendering $${range} as $${VERSION}" >&2; \

@@ -3,7 +3,7 @@
 XQVM is the virtual machine at the core of XQuad: a stack-based interpreter
 with a 256-slot register file that executes compiled quadratic-optimisation
 programs. This section is the reference for that machine -- its execution
-model, assembly language, instruction set, binary format, and verifier. For
+model, assembly language, instruction set, binary format, and checker. For
 what a QUBO/Ising model is and why you would want one, start at
 [Concepts](../concepts/) instead; this section assumes you already
 have a program, or want to write one directly in `.xqasm`, and want to know
@@ -22,15 +22,15 @@ HALT
 ```
 
 ```sh
-$ xquad asm add.xqasm -o add.xqb
+$ xquad vm asm add.xqasm -o add.xqb
 assembled 4 instructions (21 bytes) -> add.xqb
-$ xquad run add.xqb
+$ xquad vm run add.xqb
 stack (bottom to top):
   42
 ```
 
 The program pushes 10 and 32 onto the value stack, adds them, and halts. The
-result remains on the stack and is printed by `xquad run`. `xquad run --text
+result remains on the stack and is printed by `xquad vm run`. `xquad vm run --text
 add.xqasm` skips the separate assembly step and runs the source directly.
 
 ## What this section covers
@@ -48,7 +48,7 @@ add.xqasm` skips the separate assembly step and runs the source directly.
   category.
 - **[Opcode Reference](opcodes.md)** -- the generated opcode table.
 - **[Bytecode Format](bytecode-format.md)** -- the `.xqb` wire format.
-- **[Verifier](verifier.md)** -- what the pre-execution verifier checks.
-- **[CLI](cli/)** -- the `xquad` command-line tool.
+- **[Checker](checker.md)** -- what the pre-execution checker checks.
+- **[CLI](../cli/vm/)** -- `xquad vm`, the XQVM commands.
 - **[Limits and Errors](limits-and-errors.md)** -- fixed and configurable
-  limits, and every runtime and verifier error.
+  limits, and every runtime and checker error.

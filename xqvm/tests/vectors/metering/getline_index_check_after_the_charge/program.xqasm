@@ -1,0 +1,11 @@
+; getline_index_check_after_the_charge (QUI-2543): the control for
+; getline_step_charge_before_index_check. With a budget of 9, GETLINE
+; pays its base step and its lookup charge exactly, and the index check
+; that follows raises IndexOutOfBounds, so the budget is what decides the
+; fault in the vector it controls.
+
+PUSH 4
+BQMX r0
+PUSH 4           ; i, out of range [0, 4)
+GETLINE r0
+HALT

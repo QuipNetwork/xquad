@@ -1,0 +1,34 @@
+; equality_bytes_refuse_before_steps: an instruction that can afford
+; neither its allocation charge nor its formula step charge raises
+; MemoryLimitExceeded.
+;
+; spec/xqvm/SPEC.md's error precedence orders one instruction's charges:
+; the allocation charge, then the formula step charge
+; (spec/xqvm/METERING.md). Both budgets below leave EQUALITY its base
+; step and nothing more:
+;
+;   bytes: BQMX 2 * 8 + four VECPUSH * 16 = 80, the whole budget. The
+;          expansion over n = 2 terms costs 2 * 32 + 1 * 48 = 112.
+;   steps: fourteen instructions before EQUALITY, then its BASE_STEPS,
+;          spend 15, the whole budget. The expansion costs
+;          equality_expansion_steps(2) = (2 + 1) * 13 = 39.
+;
+; equality_steps_refuse_alone runs the same program with only the step
+; budget tight, and raises StepLimitExceeded.
+
+PUSH 2
+BQMX r0          ; 16 bytes
+VECI r1
+PUSH 0
+VECPUSH r1
+PUSH 1
+VECPUSH r1       ; indices = [0, 1]
+VECI r2
+PUSH 1
+VECPUSH r2
+PUSH 1
+VECPUSH r2       ; coeffs = [1, 1]; 80 bytes: the whole budget
+PUSH 1           ; target
+PUSH 1           ; penalty; 14 steps
+EQUALITY r0 r1 r2
+HALT

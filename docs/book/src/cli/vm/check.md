@@ -1,0 +1,81 @@
+# xquad vm check
+
+Run the bytecode checker over a program without executing it, and report
+the first violation found.
+
+## Usage
+
+```sh
+xquad vm check [OPTIONS] <FILE>
+```
+
+## Arguments
+
+| Argument | Description |
+|----------|-------------|
+| `FILE` | Program to check: bytecode (`.xqb`) by default, assembly (`.xqasm`) when `--text` is set. |
+
+## Options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `--text` | off | Treat `FILE` as assembly source and assemble it before checking. |
+
+`xquad vm check` runs the same default pipeline documented in
+[Checker](../../xqvm/checker.md): structural checks, jump-target checks,
+loop-nesting balance, jump span, register type-state, must-init analysis,
+and stack depth, in that order, stopping at the first phase that fails.
+This page covers only the command's own behaviour; for what each phase
+checks and what each error means, see that page. For a task-oriented
+walkthrough of fixing a rejected program, see
+[Checking](../../running/checking.md).
+
+## A passing program
+
+```sh
+xquad vm check add.xqb
+```
+
+```
+ok: add.xqb (4 instructions)
+```
+
+The instruction count includes the whole decoded stream: labelled
+positions as well as visible mnemonics. `check` writes this line to
+stdout and exits `0`. With `--text`, the same message names the `.xqasm`
+source path rather than a `.xqb` file, since the source is assembled
+in memory first and never written to disk.
+
+## A failing program
+
+`uninit.xqasm` reads register `r0` before anything ever writes it:
+
+```asm
+LOAD r0
+HALT
+```
+
+```sh
+xquad vm check --text uninit.xqasm
+```
+
+```
+Error: check failed: ReadUnsetRegister: register r0 read at byte 0x0000 before being written on every path
+```
+
+`check` exits `1` on the first violation any phase finds. A program with
+two independent defects reports only this one; fixing it and re-running
+may surface the next.
+
+## Passing the check is not a runtime guarantee
+
+The check is static: it looks at types, control flow and
+stack depth, and does not look at values. An allocator size, a grid extent, a
+loop bound and every arithmetic operand are runtime quantities, so a
+program that allocates a negative model, resizes past its own variable
+count, overflows an `i64` or exhausts its step or allocation budget
+checks cleanly and faults when run. See
+[Checker](../../xqvm/checker.md#what-passing-the-check-guarantees) for the
+precise scope of what a pass proves, and [Limits and
+Errors](../../xqvm/limits-and-errors.md#vm-runtime-errors) for the faults that
+have no static counterpart.

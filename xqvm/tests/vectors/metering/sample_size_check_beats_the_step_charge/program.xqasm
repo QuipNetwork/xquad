@@ -1,0 +1,16 @@
+; sample_size_check_beats_the_step_charge: a sample allocator charges its
+; steps only after the whole allocator validation order, so a size past
+; the maximum raises InvalidAllocation under a step budget that could not
+; pay for filling the sample.
+;
+; size = 4294967296 = 2^32, one past MAX_ALLOCATION_SIZE. Its byte charge
+; is 32 GiB, inside the 64 GiB budget, so the charge passes and the range
+; check after it is what decides (allocator_size_past_the_maximum pins
+; that for BQMX). PUSH and BSMX's BASE_STEPS spend the step budget of 2
+; exactly; the fill would cost size * SAMPLE_COPY_STEPS more. The range
+; check refuses the size before anything is allocated, so the budget
+; costs no real memory.
+
+PUSH 4294967296
+BSMX r0
+HALT

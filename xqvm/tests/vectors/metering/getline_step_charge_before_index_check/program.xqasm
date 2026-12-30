@@ -1,0 +1,17 @@
+; getline_step_charge_before_index_check (QUI-2543): GETLINE on a model
+; charges MODEL_LOOKUP_STEPS after its pop and before its index check, so a
+; step budget that cannot pay the lookup decides the fault.
+;
+; spec/xqvm/SPEC.md's error precedence places the formula step charge
+; before every check it is not sized from, and spec/xqvm/METERING.md
+; states GETLINE's charge point. The three instructions before GETLINE
+; plus its BASE_STEPS spend 4 steps; its lookup charge of 5 would bring
+; the count to 9, one past the budget of 8. Index 4 is out of range for a
+; model of four variables. getline_index_check_after_the_charge runs the
+; same program with a budget of 9, and the index check raises.
+
+PUSH 4
+BQMX r0
+PUSH 4           ; i, out of range [0, 4)
+GETLINE r0
+HALT

@@ -1,15 +1,23 @@
 # Release pipeline -- publishes the xquad toolchain to crates.io and
 # PyPI on every tag of the form `v<digit>...`.
 #
-# Five jobs, chained by `needs:`:
+# Seven jobs. Five are chained by `needs:`, and two stand alone:
 #
+#   release:prepare    push to release/vX.Y.Z -- bumps the version if
+#                      the branch is not at it yet, then opens the draft
+#                      release MR into main.
 #   release:validate  runs on every pipeline (no `rules:` at all), and
-#                      validates crate packaging plus the five Python
-#                      distributions before anything is published.
-#   release:crates     tag only -- publishes xqvm, xqasm, xqcli to
+#                      validates crate packaging plus the xquad Python
+#                      distribution before anything is published.
+#   release:macos-wheels
+#                      tags, protected refs and merge requests that touch
+#                      the wheel build -- builds and checks the two macOS
+#                      wheels on a Mac runner.
+#   release:crates     tag only -- publishes xqvm and xqasm to
 #                      crates.io in dependency order.
-#   release:pypi       tag only -- publishes the five PyPI
-#                      distributions, umbrella package last.
+#   release:pypi       tag only -- publishes the xquad distribution
+#                      to PyPI: the Linux wheels and sdist it builds,
+#                      plus release:macos-wheels' two wheels.
 #   release:notes      NON-RC tag only -- renders git-cliff notes and
 #                      creates the GitLab Release page. The one job in
 #                      this chain that does not run on an rc tag: rc
@@ -21,8 +29,12 @@
 #                      `release/vX.Y.Z` MR merges.
 #
 # Chain: release:validate -> release:crates -> release:pypi ->
-# release:notes (the last link only on a non-rc tag).
-# release:auto-tag is standalone -- `needs: []`, so it
+# release:notes (the last link only on a non-rc tag), with
+# release:macos-wheels as a second edge into release:crates and
+# release:pypi.
+# release:prepare and release:auto-tag are standalone. release:prepare
+# is covered beside its own definition, at the end of this file.
+# release:auto-tag carries `needs: []`, so it
 # starts at t=0 and waits on nothing, including release:validate in its
 # own stage. It fires on the push that merges a release MR, and the tag
 # it pushes is what triggers the other four jobs on a fresh, tag
@@ -34,13 +46,13 @@
 # CI/CD -> Variables; masked + protected):
 #
 #   CARGO_REGISTRY_TOKEN  crates.io API token for ops@postquant.xyz
-#                         scoped to xqvm + xqasm + xqcli (publish-new
+#                         scoped to xqvm + xqasm (publish-new
 #                         + publish-update).
 #
 # PyPI publishing uses Trusted Publishing (OIDC) -- no long-lived
-# token in CI. Each of the 5 PyPI projects (xqffi, xqvm_py, xqcp,
-# xqsa, xquad) must have a GitLab Trusted Publisher configured at
-# pypi.org/manage/project/<name>/settings/publishing/ pointing at:
+# token in CI. The xquad PyPI project must have a GitLab Trusted
+# Publisher configured at
+# pypi.org/manage/project/xquad/settings/publishing/ pointing at:
 #
 #   namespace = quip.network
 #   project   = xquad
@@ -50,14 +62,18 @@
 # The matching `release` environment must exist in
 # Settings -> CI/CD -> Environments, restricted to protected tags `v*`.
 # Only release:pypi carries `environment: release` below -- it is the
-# only job this environment (and its five id_tokens) applies to;
+# only job this environment (and its id_tokens entry) applies to;
 # release:validate runs on every ref and must not acquire it.
 #
-# Release MR flow (QUI-580):
+# Release MR flow (QUI-580, QUI-2216):
 #
-#   1. Open a branch named `release/vX.Y.Z` with the version bump.
-#   2. Create an MR using the "release" template; both @kleczkowski
-#      and @meganathanmanish must approve (2 approvals required).
+#   1. Push a branch named `release/vX.Y.Z`. `release:prepare` bumps it
+#      to X.Y.Z if nobody has yet, and opens a draft MR from the
+#      "release" template, authored by the GITLAB_API_TOKEN bot with
+#      both maintainers as reviewers.
+#   2. Both @kleczkowski and @meganathanmanish approve. The project
+#      rule asks for one approval; both is the release convention, and
+#      the bot being the author is what lets both give one.
 #   3. Merge -> `release:auto-tag` fires on main, looks up the merged
 #      MR via the GitLab API, and pushes tag `vX.Y.Z` via glab.
 #   4. The tag push triggers the rest of this pipeline as normal.
@@ -79,10 +95,10 @@
 
 # A top-level `variables:` block in a file brought in via `include:` is
 # merged into the pipeline-global config by GitLab, not scoped to this
-# file -- so RELEASE_CLI_URL below is visible to every job in the
-# pipeline, not just release:validate and release:notes. That is
-# exactly what QUI-1092 wants (both jobs read it with no job-level
-# `variables:` of their own), but it means a later reader must not
+# file -- so RELEASE_CLI_URL and GLAB_URL below are visible to every job
+# in the pipeline, not just the release jobs that read them. That is
+# exactly what QUI-1092 wants (release:validate probes both, and neither
+# it nor the fetching jobs carry job-level `variables:`), but it means a later reader must not
 # assume this block is file-private.
 variables:
     # Pinned to v0.24.0 (verified reachable unauthenticated on
@@ -92,6 +108,15 @@ variables:
     # release:validate for where the fetch itself is probed ahead of a
     # tag.
     RELEASE_CLI_URL: "https://gitlab.com/api/v4/projects/gitlab-org%2Frelease-cli/packages/generic/release-cli/v0.24.0/release-cli-linux-amd64"
+    # Pinned to glab v1.119.0 (verified reachable unauthenticated on
+    # 2026-09-29, and the latest published release at that time), in
+    # place of the floating registry.gitlab.com/gitlab-org/cli:latest
+    # image release:auto-tag used to run in (QUI-1266). The tarball holds
+    # the static binary at bin/glab. To bump, replace both version
+    # strings (the `.` is encoded as %2E) with a release from
+    # https://gitlab.com/gitlab-org/cli/-/releases. See release:auto-tag
+    # for where this is fetched, and release:validate for the probe.
+    GLAB_URL: "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/1%2E119%2E0/glab_1%2E119%2E0_linux_amd64%2Etar%2Egz"
 
 # ---------------------------------------------------------------------------
 # Shared rules
@@ -106,6 +131,26 @@ variables:
 .on-release-tag: &on-release-tag
     rules:
         - if: $CI_COMMIT_TAG =~ /^v\d/
+
+# What release:macos-wheels builds from, for its merge request and branch
+# rules. Release tags and protected refs run the job regardless, so a
+# missing entry costs a late signal, not a missing wheel.
+.macos-wheel-paths:
+    paths: &macos-wheel-paths
+        # The maturin build configuration and the cdylib's manifest.
+        - pyproject.toml
+        - xqffi/Cargo.*
+        # MATURIN_VERSION, and the check-macos-wheels target.
+        - Makefile
+        # The macOS link flags the cdylib needs.
+        - .cargo/config.toml
+        - scripts/macos-wheels.sh
+        - scripts/check-dist-set.sh
+        - scripts/python-packages.sh
+        # The Linux half of the same release build, which release:pypi
+        # joins with this job's wheels.
+        - scripts/python-dists.sh
+        - .gitlab/ci/release.yml
 
 # ---------------------------------------------------------------------------
 # Release jobs (tag-triggered chain)
@@ -137,18 +182,22 @@ variables:
 # hardware suite just proved broken.
 release:validate:
     stage: release
+    tags: [docker, amd64]
     needs:
+        - job: dependency-gate
+          optional: true
         - !reference [.needs-gates, verify-test-and-hardware]
     # dependencies: [] on every job in this file whose `needs:` names
-    # other jobs; release:auto-tag is the one exception, since its
-    # `needs: []` already downloads nothing. Without it, GitLab
+    # other jobs; release:auto-tag and release:prepare are the
+    # exceptions, since `needs: []` already downloads nothing. Without it, GitLab
     # downloads every prior stage's artifacts by default; this job's
     # predecessor, the old tag-only release:validate, was seen
     # downloading docs/book/build/ from docs:build before running a
     # packaging check -- verified on the v0.3.1 tag pipeline -- which is
-    # pure waste. No job in this file consumes another job's artifacts;
-    # every ordering relationship between them is expressed through
-    # `needs:` alone.
+    # pure waste. One job in this file consumes another's artifacts:
+    # release:pypi takes release:macos-wheels' wheels, and names that one
+    # job in its `dependencies:`. Every other ordering relationship
+    # between them is expressed through `needs:` alone.
     dependencies: []
     # `policy: pull` on both root default cache entries. A job-level
     # `cache:` REPLACES the default rather than merging with it
@@ -158,7 +207,7 @@ release:validate:
     #
     # Pull-only because this job has nothing worth uploading. Its other
     # leg, check-python-dists (Makefile), drives scripts/python-dists.sh,
-    # which builds the five wheels through maturin straight into the
+    # which builds the xquad wheels through maturin straight into the
     # shared target/ -- throwaway output, rebuilt from scratch every run
     # regardless of what is cached. And nothing downstream ever consumes
     # what this job produces: `dependencies: []` two lines up already
@@ -189,10 +238,10 @@ release:validate:
     # as cold-cache room for exactly ONE of the two legs (crate publish
     # dry-run, Python dist build). This job runs both legs serially, and
     # the crate leg grew from a single-crate `cargo publish --dry-run -p
-    # xqvm` to `--workspace` (three crates, all at full verify strength,
-    # in target/package/, sharing no compilation with the maturin build
-    # in the same job). 20m + 20m of pre-existing per-leg cold-cache
-    # budget does not cover a tripled crate leg, and this runner fleet
+    # xqvm` to `--workspace` (three crates when this was sized, two now,
+    # all at full verify strength, in target/package/, sharing no
+    # compilation with the maturin build in the same job). 20m + 20m of pre-existing per-leg cold-cache
+    # budget did not cover a tripled crate leg, and this runner fleet
     # has no shared cache server, so cold is a normal outcome. Per
     # setup.yml's "Job timeouts" section, a timeout exists to kill a job
     # that will never finish, not to police one that is merely slow, so
@@ -229,15 +278,18 @@ release:validate:
         # one byte; a server that ignores Range answers 200 with the full
         # body, which `-o /dev/null` discards.
         - curl -fsSL --retry 3 --retry-all-errors -r 0-0 -o /dev/null "${RELEASE_CLI_URL}"
+        # Same probe for release:auto-tag's glab download. That job runs
+        # only after a merge to main, so a merge request pipeline is the
+        # only place a dead GLAB_URL can surface before it costs a tag.
+        - curl -fsSL --retry 3 --retry-all-errors -r 0-0 -o /dev/null "${GLAB_URL}"
 
-# Publish the three Rust crates to crates.io in topological dependency
-# order: xqvm (no deps) -> xqasm (depends on xqvm) -> xqcli (depends on
-# both). The `xqffi` crate keeps `publish = false` -- it's a pyo3
+# Publish the two Rust crates to crates.io in topological dependency
+# order: xqvm (no deps) -> xqasm (depends on xqvm). The `xqffi` crate keeps `publish = false` -- it's a pyo3
 # cdylib consumed via the PyPI wheel, not a crates.io dependency.
 #
-# Three sequential `cargo publish -p` calls, not one `cargo publish
+# Sequential `cargo publish -p` calls, not one `cargo publish
 # --workspace`: cargo hard-fails on an already-published version and
-# has no `--skip-existing`, so a merged job publishing all three crates
+# has no `--skip-existing`, so a merged job publishing both crates
 # and then dying during the wheel upload could not be safely re-run --
 # the retry would fail at the first `cargo publish` and never reach the
 # wheels. Keeping release:crates and release:pypi as separate jobs is
@@ -246,8 +298,16 @@ release:validate:
 # argument for the split.
 release:crates:
     stage: release
+    tags: [docker, amd64]
     needs:
+        - job: dependency-gate
+          optional: true
         - release:validate
+        # Ordering only (`dependencies: []` below takes no artifact). A
+        # crates.io publish cannot be undone, so it waits until every
+        # artifact of the release has been built: without this edge a
+        # failed macOS build leaves the crates published and PyPI empty.
+        - release:macos-wheels
     <<: *on-release-tag
     dependencies: []
     timeout: 30m
@@ -255,66 +315,148 @@ release:crates:
         - cargo --version
         - cargo publish --locked -p xqvm --token "${CARGO_REGISTRY_TOKEN}"
         - cargo publish --locked -p xqasm --token "${CARGO_REGISTRY_TOKEN}"
-        - cargo publish --locked -p xqcli --token "${CARGO_REGISTRY_TOKEN}"
 
-# Publish the Python distributions to PyPI. Order matters: xquad is
-# the umbrella meta-package and depends on the peers, so it must land
-# *after* them or `pip install xquad` cannot resolve its deps.
+# Build the two macOS wheels and check each in a clean venv (QUI-2174):
+# scripts/macos-wheels.sh, through `make check-macos-wheels`. On a tag
+# release:pypi takes them as an artifact and uploads them beside the Linux
+# wheels, so this job's wheels are the ones published, not a rebuild.
 #
-#   1. xqffi            (pyo3 cdylib -- maturin builds:
-#                         - abi3 wheel for linux-x86_64 (native)
-#                         - abi3 wheel for linux-aarch64 (cargo-zigbuild)
-#                         - sdist (universal source fallback))
-#   2. xqvm_py          (pure-Python reference VM)
-#   3. xqcp             (DSL)
-#   4. xqsa             (solver adapters)
-#   5. xquad            (umbrella -- depends on 1-4)
+# A shell executor on the `[macos, arm64]` pool, like hardware:metal: the
+# runner ignores `image:`, so the job installs its own uv and, through
+# `rust-toolchain`, its own Rust when the host has none (see hardware.yml's
+# routing note and scripts/ensure-rust-toolchain.sh). Python comes from uv,
+# not the host. Both wheels build on Apple Silicon; the x86_64 one is
+# checked under Rosetta when the runner has it. When it does not, the
+# script warns, and on a tag it fails: the wheel would be published
+# unchecked.
 #
-# macOS and Windows wheels are out of scope; those platforms fall back
-# to building from the sdist with a local Rust toolchain.
+# Runs on release tags (release:pypi needs it), on protected refs, and on
+# merge requests and branches that touch the wheel build
+# (`.macos-wheel-paths` above). Unlike release:validate it does not run on
+# every pipeline: the Mac pool is small and shared with other projects, and
+# most changes cannot move a macOS wheel.
+#
+# `needs:` names nothing but the dependency gate, so on a tag it builds
+# while release:validate waits on hardware. An offline Mac pool stalls a
+# tag here, the risk hardware:metal already carries. release:crates and
+# release:pypi both need it, so neither registry is touched until the
+# macOS wheels exist.
+release:macos-wheels:
+    stage: release
+    tags: [macos, arm64]
+    needs:
+        - job: dependency-gate
+          optional: true
+    rules:
+        - if: $CI_COMMIT_TAG =~ /^v\d/
+        - if: $CI_COMMIT_REF_PROTECTED == "true"
+        - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+          changes:
+              paths: *macos-wheel-paths
+        - if: $CI_COMMIT_BRANCH
+          changes:
+              paths: *macos-wheel-paths
+              compare_to: refs/heads/main
+    dependencies: []
+    # Keyed per job, as `.hardware` keys hardware:metal (setup.yml): a
+    # Darwin `target/` must never reach a Linux job. `.cargo/bin/` holds
+    # the rustup proxies ensure-rust-toolchain.sh installs on a host with
+    # no Rust; setup.yml's `.hardware` notes say why they share this key.
+    cache:
+        - key:
+              prefix: "macos-wheels"
+              files:
+                  - Cargo.lock
+          paths:
+              - .cargo/registry/
+              - .cargo/git/
+              - .cargo/bin/
+              - target/
+        - key:
+              prefix: "macos-wheels"
+              files:
+                  - uv.lock
+                  - pyproject.toml
+          paths:
+              - .uv-cache/
+    # 45m: two release builds of xqvm + xqasm + pyo3 from a cold `target/`,
+    # a possible rustup install, and two venvs resolving numpy and the rest
+    # from PyPI. The Mac pool has no shared cache, so cold is the ordinary
+    # case. See setup.yml's "Job timeouts" section.
+    timeout: 45m
+    before_script:
+        - !reference [.fragments, uv]
+        - !reference [.fragments, rust-toolchain]
+    script:
+        - make -k check-macos-wheels
+    artifacts:
+        paths:
+            - dist-macos/
+        expire_in: 1 week
+
+# Publish the xquad distribution to PyPI: one maturin build of the root
+# pyproject.toml carrying xqffi, xqcp, xqsa and xquad.
+#
+#   - abi3 wheel for linux-x86_64 (cargo-zigbuild, manylinux2014)
+#   - abi3 wheel for linux-aarch64 (cargo-zigbuild, manylinux2014)
+#   - abi3 wheels for macOS arm64 and x86_64, built by
+#     release:macos-wheels and taken here as its artifact
+#   - sdist (universal source fallback)
+#
+# Both Linux wheels link through zig against glibc 2.17, so their tags do
+# not follow the build image's glibc (QUI-2177). `pip install xquad` still
+# needs glibc 2.27, the floor of the numpy wheels it resolves.
+#
+# Windows has no wheel: a native Windows install builds from the sdist
+# with a local Rust toolchain.
+#
+# scripts/python-dists.sh publish copies the macOS wheels into dist/, runs
+# the same content and smoke checks over all five files, and refuses to
+# upload unless dist/ holds exactly the sdist and one wheel per expected
+# platform tag. That set check runs here only: release:validate builds
+# the Linux wheels alone.
 release:pypi:
     stage: release
+    tags: [docker, amd64]
     needs:
+        - job: dependency-gate
+          optional: true
         - release:validate
         - release:crates
+        - job: release:macos-wheels
+          artifacts: true
     <<: *on-release-tag
-    # `environment: release` matches the env name registered on each
+    # `environment: release` matches the env name registered on the
     # PyPI Trusted Publisher; PyPI rejects the OIDC exchange if the
     # job's environment doesn't match what's configured project-side.
     # Restricted to protected tags `v*` (this file's header). This is
     # the only job in the chain that carries it -- release:validate
     # runs on every ref and must not.
     environment: release
-    # GitLab mints one short-lived JWT per id_tokens entry; PyPI's
-    # `/_/oidc/mint-token` endpoint is single-use per JWT (anti-replay
-    # on the `jti` claim), so a monorepo publishing N packages in one
-    # job needs N distinct JWTs. We mint one per PyPI project; the
-    # script in `scripts/python-dists.sh` exchanges each for that
-    # project's API token at upload time.
+    # GitLab mints one short-lived JWT for the id_tokens entry;
+    # `scripts/python-dists.sh` exchanges it at PyPI's
+    # `/_/oidc/mint-token` endpoint for the xquad project's API token at
+    # upload time. The endpoint is single-use per JWT (anti-replay on the
+    # `jti` claim), so the one upload gets the one token.
     #
     # twine >=6.1's auto-detection (`id.detect_credential("pypi")`)
-    # only handles a single ambient JWT, which is why upload uses
-    # explicit TWINE_USERNAME/TWINE_PASSWORD per package rather than
-    # relying on auto-detect.
+    # reads only `PYPI_ID_TOKEN`, so the script sets
+    # TWINE_USERNAME/TWINE_PASSWORD explicitly rather than relying on
+    # auto-detect.
     #
     # Audience MUST be the literal `pypi` (not `pypi.org`).
     id_tokens:
-        PYPI_ID_TOKEN_XQFFI:
-            aud: pypi
-        PYPI_ID_TOKEN_XQVM_PY:
-            aud: pypi
-        PYPI_ID_TOKEN_XQCP:
-            aud: pypi
-        PYPI_ID_TOKEN_XQSA:
-            aud: pypi
         PYPI_ID_TOKEN_XQUAD:
             aud: pypi
-    dependencies: []
+    # The one job in this file that consumes another's artifacts: the
+    # macOS wheels, uploaded as built rather than rebuilt here.
+    dependencies:
+        - release:macos-wheels
     timeout: 45m
     before_script:
         - !reference [.fragments, python-publish]
     script:
-        # See scripts/python-packages.sh for the package list and
+        # See scripts/python-packages.sh for the distribution and
         # scripts/python-dists.sh for the build/upload sequence.
         - bash scripts/python-dists.sh publish
 
@@ -326,7 +468,7 @@ release:pypi:
 # declarative `release:` keyword below needs the release-cli image,
 # while git-cliff lives elsewhere, so the two jobs existed only to hand
 # release-notes.md between them as an artifact. This job stays on
-# rust:latest (the workspace default) instead, which keeps git-cliff
+# the pinned default image instead, which keeps git-cliff
 # pinned via scripts/cargo-tools.lock rather than floating on whatever
 # Alpine edge ships; release-cli is installed directly instead of
 # switching images.
@@ -356,23 +498,32 @@ release:pypi:
 # not error if the release already exists).
 release:notes:
     stage: release
+    tags: [docker, amd64]
     # Runs after release:pypi so the GitLab Release page goes up only
     # once artefacts are live on crates.io and PyPI (QUI-496).
     needs:
+        - job: dependency-gate
+          optional: true
         - release:pypi
     # Deliberately its own `rules:`, not `<<: *on-release-tag`. That
     # anchor is shared with release:crates and release:pypi (this
-    # file's "Shared rules" section), which must keep publishing rc
-    # artefacts -- only the GitLab Release page is skipped for an rc
-    # tag. QUI-1096: cliff.toml's tag_pattern no longer recognises `-rc`
-    # tags as releases at all, so an rc tag's commits are folded into the
-    # following non-rc release's section instead of getting a page of
-    # their own; running this job on the rc tag itself would
-    # either publish an empty page (no commits since the last non-rc
-    # release yet) or a duplicate once the real release ships. Narrow
-    # the job, not the anchor.
+    # file's "Shared rules" section), which must keep publishing
+    # prerelease artefacts -- only the GitLab Release page is skipped
+    # for one. QUI-1096: cliff.toml's tag_pattern does not recognise a
+    # prerelease tag as a release at all, so its commits fold into the
+    # following release's section instead of getting a page of their
+    # own; running this job on the prerelease tag itself would either
+    # publish an empty page (no commits since the last release yet) or a
+    # duplicate once the real release ships. Narrow the job, not the
+    # anchor.
+    #
+    # The condition mirrors cliff.toml's tag_pattern rather than
+    # denylisting the prerelease spellings one at a time. `/^v\d/ &&
+    # !~ /-rc/` was the older form, and it would have published a page
+    # for a `-beta` tag: rc was the only spelling in use when it was
+    # written, and a denylist cannot know about the next one (QUI-1256).
     rules:
-        - if: $CI_COMMIT_TAG =~ /^v\d/ && $CI_COMMIT_TAG !~ /-rc/
+        - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
     variables:
         GIT_DEPTH: 0
     dependencies: []
@@ -447,13 +598,13 @@ release:notes:
 #   GITLAB_API_TOKEN  -- project access token with api scope (write_repository
 #                       minimum). CI_JOB_TOKEN cannot query MR metadata.
 release:auto-tag:
+    extends: .alpine
     stage: release
-    image: registry.gitlab.com/gitlab-org/cli:latest
-    cache: []
-    # `needs: []` -- start at t=0, gated by `rules:` alone. This is the
-    # only job in this file that does not wait on something, and the
-    # two reasons are worth keeping straight because they pull in
-    # opposite directions.
+    tags: [docker, amd64]
+    # `needs: []` -- start at t=0, gated by `rules:` alone. This and
+    # release:prepare are the jobs in this file that wait on nothing,
+    # and this one's two reasons are worth keeping straight because they
+    # pull in opposite directions.
     #
     # It is what makes `interruptible: false` below mean anything.
     # GitLab's default auto-cancel policy
@@ -491,9 +642,9 @@ release:auto-tag:
     # is a release-path job and belongs with its neighbours in this
     # file. Do not read the stage as an ordering claim.
     #
-    # No `dependencies: []` here, unlike every other job in this file:
-    # `needs:` governs artifact download once present, and `needs: []`
-    # already means "download nothing".
+    # No `dependencies: []` here, unlike the jobs whose `needs:` names
+    # others: `needs:` governs artifact download once present, and
+    # `needs: []` already means "download nothing".
     needs: []
     timeout: 10m
     # See the `needs: []` note above -- the two settings only work as a
@@ -505,14 +656,17 @@ release:auto-tag:
     # would simply never happen, silently.
     interruptible: false
     before_script:
-        # bash too: registry.gitlab.com/gitlab-org/cli:latest is
-        # Alpine/busybox and ships no bash by default, while
+        # bash too: alpine:3 is busybox and ships no bash, while
         # scripts/auto-tag-release.sh carries a `#!/usr/bin/env bash`
         # shebang like every other script in scripts/ and is invoked
-        # below as `bash scripts/auto-tag-release.sh`. Without this, the
+        # below as `bash scripts/auto-tag-release.sh`. Without it, the
         # job exits 127 (bash: not found) on every push to main and no
-        # release tag is ever pushed.
-        - apk add --no-cache jq bash
+        # release tag is ever pushed. curl fetches glab from the pinned
+        # GLAB_URL (see this file's "Variables" section), the same way
+        # release:notes fetches release-cli instead of switching images.
+        - apk add --no-cache bash curl jq
+        - curl -fsSL --retry 3 --retry-all-errors "${GLAB_URL}" | tar -xzf - -C /usr/local/bin --strip-components=1 bin/glab
+        - chmod +x /usr/local/bin/glab
     rules:
         # Only on direct pushes to main -- not on tag pipelines or MR
         # pipelines (MR pipelines run before the merge; we want after).
@@ -529,3 +683,77 @@ release:auto-tag:
         GITLAB_TOKEN: "${GITLAB_API_TOKEN}"
     script:
         - bash scripts/auto-tag-release.sh
+
+# ---------------------------------------------------------------------------
+# Prepare job (release-branch-push-triggered, release MR flow)
+# ---------------------------------------------------------------------------
+
+# QUI-2216. Fires on a push to `release/vX.Y.Z` and does what cutting a
+# release used to ask of a maintainer by hand: if the branch is not at
+# X.Y.Z with current lockfiles, it runs `make set-version`, regenerates
+# Cargo.lock and uv.lock, and pushes `chore: bump workspace to X.Y.Z`;
+# then, if no merge request is open from the branch, it opens a draft
+# one into main from the release template. scripts/prepare-release.py
+# has the steps and why each is idempotent: a re-run, a bump pushed by
+# hand first, and two runs racing all end with one bump and one MR.
+#
+# The MR's author is the GITLAB_API_TOKEN bot (the same project access
+# token release:auto-tag uses, with api and write_repository). GitLab
+# blocks an author's own approval, so a release a maintainer opened
+# could only be approved by the other one; with the bot as the author,
+# both can approve. The bump is pushed with the same token over HTTPS,
+# because CI_JOB_TOKEN cannot push. When the token expires, this job
+# fails along with release:auto-tag.
+#
+# Branch pipelines only, never merge request pipelines. A branch
+# pipeline runs only while no MR is open from the branch (the root
+# `workflow:`), which is exactly the window this job has work in: once
+# the MR is open, a push is a fix landing on the release, and the
+# release is the MR's to judge. It also keeps a second bump from
+# landing after the approvals, which reset on push. `web` is admitted
+# so a maintainer can start it from "Run pipeline" if the push pipeline
+# was lost. A retry reruns it against the pipeline's own, possibly
+# outdated, commit; the script then finds its push rejected and checks
+# the branch's real tip instead.
+#
+# Not `ci.skip` on the bump commit: the pipeline that commit starts is
+# the one that checks it, and its own run of this job finds nothing to
+# bump and the MR already open (or opens it, if it wins the race).
+release:prepare:
+    stage: release
+    # `needs: []` and `interruptible: false` for release:auto-tag's
+    # reasons: the bump push starts a new pipeline on this branch, and
+    # under the default auto-cancel policy that pipeline would cancel
+    # this one mid-run -- after the bump is pushed but before the MR is
+    # open -- unless this job is non-interruptible and already running.
+    # The cost: once it has started, nothing in this pipeline is
+    # cancelled, so the unbumped commit's pipeline runs to the end. It
+    # is the first push of a release branch, once per release.
+    needs: []
+    interruptible: false
+    timeout: 20m
+    # cargo needs only the registry index to check and rewrite the
+    # workspace's own lock entries; nothing is built, so there is no
+    # target/ worth restoring.
+    cache: []
+    # Protected refs only. The job runs the branch's own make, uv and
+    # maturin with GITLAB_API_TOKEN in its environment, so it must run
+    # only where pushing is limited to Maintainers: `release/*` is a
+    # protected pattern (RELEASING.md, one-time setup). A branch named
+    # like a release that slipped past that pattern gets no run rather
+    # than the token. Marking GITLAB_API_TOKEN itself as a protected
+    # variable closes the same gap for every other job.
+    rules:
+        - if: $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH =~ /^release\/v\d+\.\d+\.\d+$/ && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web")
+          when: on_success
+    variables:
+        GITLAB_TOKEN: "${GITLAB_API_TOKEN}"
+        # GitLab usernames requested as reviewers on the release MR.
+        RELEASE_REVIEWERS: "kleczkowski meganathanmanish"
+    before_script:
+        # uv runs the script (stdlib only, as every repository script
+        # does through VERPY) and `uv lock`; the pinned default image
+        # supplies cargo, git and make.
+        - !reference [.fragments, uv]
+    script:
+        - uv run --no-project --isolated --python 3.13 python scripts/prepare-release.py
