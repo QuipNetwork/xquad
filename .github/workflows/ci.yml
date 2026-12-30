@@ -273,6 +273,12 @@ jobs:
     uses: ./.github/workflows/test-windows.yml
     with:
       run_windows: ${{ needs.changes.outputs.windows == 'true' }}
+      # test-windows.yml says why there are two runners. A pull request never
+      # takes the protected one, whatever its source branch, and neither does a
+      # tag no ruleset covers: anyone who can push could create one.
+      runner: >-
+        ${{ github.event_name != 'pull_request' && github.ref_protected &&
+        'windows-protected' || 'windows-unprotected' }}
 
   hardware:
     needs: [verify, test]

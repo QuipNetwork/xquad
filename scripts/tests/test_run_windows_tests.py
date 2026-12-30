@@ -23,13 +23,14 @@ would notice the two drifting apart: the Windows job would go on passing
 over a suite that is no longer the one Linux runs. These tests read both
 files as text, so they hold the script to the Makefile on any platform.
 
-The rest hold the script and the `test:windows` job to each other on what a
-run may take from the persistent `hopper` host (QUI-2713): tools only from
-the build directory, and no cache restored on protected refs or tags.
+The rest hold the script and the Windows CI job to each other on what a
+run may take from the persistent Windows runners (QUI-2713, QUI-2762): tools
+only from the build directory, only tag and protected-ref runs on the
+protected runner, and no cache.
 
 The checks on the job read parsed YAML. The checks on the script are text
 guards: they catch a line that was removed or moved, not one that no longer
-does what it says. Only a run of the job on `hopper` shows that.
+does what it says. Only a run of the job on a Windows runner shows that.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "run-windows-tests.ps1"
 MAKEFILE = ROOT / "Makefile"
-TEST_YML = ROOT / ".gitlab" / "ci" / "test.yml"
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def _makefile_selection(target: str) -> tuple[list[str], str]:
@@ -116,41 +117,50 @@ def test_script_restores_a_missing_xqffi_extension_before_pytest() -> None:
     assert 'compgen -G "xqffi/xqffi*.pyd"' in (ROOT / "scripts" / "ensure-xqffi.sh").read_text(encoding="utf-8")
 
 
-class _CiLoader(yaml.SafeLoader):
-    """A safe loader that reads GitLab's `!reference` tags as plain lists."""
-
-
-_CiLoader.add_multi_constructor("!", lambda loader, _suffix, node: loader.construct_sequence(node))
-
-
 def _windows_job() -> dict:
-    return yaml.load(TEST_YML.read_text(encoding="utf-8"), Loader=_CiLoader)["test:windows"]
+    return yaml.safe_load((WORKFLOWS / "test-windows.yml").read_text(encoding="utf-8"))["jobs"]["windows"]
+
+
+def _windows_call() -> dict:
+    """The ci.yml job that calls test-windows.yml."""
+    return yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]["windows"]
 
 
 def test_job_runs_the_script_with_build_dir_tools() -> None:
     """The variable the job sets is the one the script reads, and CARGO_HOME is the build directory's."""
-    job = _windows_job()
-    assert job["variables"]["XQUAD_WINDOWS_BUILD_DIR_TOOLS"] == "1"
+    env = _windows_job()["env"]
+    assert env["XQUAD_WINDOWS_BUILD_DIR_TOOLS"] == "1"
     assert "$BuildDirTools = $env:XQUAD_WINDOWS_BUILD_DIR_TOOLS -eq '1'" in SCRIPT.read_text(encoding="utf-8")
-    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
-    assert root["variables"]["CARGO_HOME"] == "${CI_PROJECT_DIR}/.cargo"
+    assert env["CARGO_HOME"] == "${{ github.workspace }}/.cargo"
 
 
-def test_job_caches_no_rustup_proxies() -> None:
-    """`.cargo/bin/` holds executables, and the script fetches them each run instead."""
-    (cache,) = _windows_job()["cache"]
-    assert not any(path.startswith(".cargo/bin") for path in cache["paths"])
-    assert cache["policy"] == "$WINDOWS_CACHE_POLICY"
+def test_job_caches_nothing() -> None:
+    """`target/` holds build scripts cargo runs, so a cache would carry executables between jobs."""
+    uses = [step["uses"] for step in _windows_job()["steps"] if "uses" in step]
+    assert uses, "expected the checkout step at least"
+    assert not [action for action in uses if "cache" in action]
 
 
-def test_protected_refs_and_tags_never_restore_the_cache() -> None:
-    """A merge request job can rewrite the runner's local cache archive, so the protected side only pushes."""
-    job = _windows_job()
-    assert job["variables"]["WINDOWS_CACHE_POLICY"] == "pull"
-    policies = {rule["if"]: rule.get("variables", {}).get("WINDOWS_CACHE_POLICY") for rule in job["rules"]}
-    assert policies["$CI_COMMIT_TAG"] == "push"
-    assert policies['$CI_COMMIT_REF_PROTECTED == "true"'] == "push"
-    assert {value for value in policies.values() if value is not None} == {"push"}
+def test_each_runner_takes_one_windows_run_at_a_time() -> None:
+    """The group is named after the label, so the machines do not wait for each other, and waiting runs are kept."""
+    assert _windows_job()["concurrency"] == {
+        "group": "xquad-${{ inputs.runner }}",
+        "cancel-in-progress": False,
+        "queue": "max",
+    }
+
+
+def test_only_protected_refs_ask_for_the_protected_runner() -> None:
+    """The job takes its label from ci.yml, and neither a pull request nor an unprotected tag gets the protected one."""
+    labels = _windows_job()["runs-on"]
+    assert "${{ inputs.runner }}" in labels
+    assert not {"windows-protected", "windows-unprotected"} & set(labels)
+    call = _windows_call()
+    assert call["uses"] == "./.github/workflows/test-windows.yml"
+    assert " ".join(call["with"]["runner"].split()) == (
+        "${{ github.event_name != 'pull_request' && github.ref_protected "
+        "&& 'windows-protected' || 'windows-unprotected' }}"
+    )
 
 
 def test_build_dir_tools_keep_the_host_rust_off_path() -> None:
@@ -225,15 +235,16 @@ def test_build_dir_tools_clear_the_variables_that_steer_the_tools() -> None:
     kept_list = re.search(r"\$keptVariables = @\(([^)]*)\)", block)
     assert kept_list is not None
     kept = set(re.findall(r"'([^']+)'", kept_list.group(1)))
-    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
-    set_by_yaml = {name for name in {**root["variables"], **_windows_job()["variables"]} if steering.match(name)}
+    set_by_yaml = {name for name in _windows_job()["env"] if steering.match(name)}
     assert kept == set_by_yaml
 
 
 def test_job_starts_powershell_by_its_own_path() -> None:
     """A bare `powershell` is looked up on PATH, which starts with a directory a job can write to."""
-    command = _windows_job()["script"][0]
-    assert command.startswith('& "$PSHOME\\powershell.exe" ')
+    (step,) = [step for step in _windows_job()["steps"] if "run-windows-tests.ps1" in step.get("run", "")]
+    command = step["run"]
+    assert step["shell"] == "cmd"
+    assert command.startswith('"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" ')
     assert "-File scripts/run-windows-tests.ps1" in command
 
 

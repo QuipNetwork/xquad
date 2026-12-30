@@ -1,8 +1,25 @@
 name: Windows tests
 
+# The Python suite on native Windows. The Windows runners are single,
+# persistent machines, so runs are split between two of them (QUI-2762):
+# `hopper`, labelled `windows-protected`, takes protected branches and
+# protected tags; a separate machine labelled `windows-unprotected` takes the rest,
+# every pull request included. ci.yml picks the label.
+#
+# THE LABEL ONLY ROUTES. GitHub has no counterpart to GitLab's protected
+# runner flag: a pull request that edits these files can ask for
+# `windows-protected` and get it. Keeping such a job off `hopper` is up to
+# the runner's own configuration, not to this file.
+#
+# Nothing is cached. Restoring `target/` took as long as it saved, and it
+# carried build scripts, which cargo runs, from one job to the next.
 on:
   workflow_call:
     inputs:
+      runner:
+        description: Label of the Windows runner that takes the job
+        required: true
+        type: string
       run_windows:
         required: false
         type: boolean
@@ -12,11 +29,15 @@ permissions: {}
 
 jobs:
   windows:
-    runs-on: [self-hosted, windows, x64, amd64]
+    runs-on: [self-hosted, windows, x64, "${{ inputs.runner }}"]
     timeout-minutes: 60
+    # One run at a time on each machine: two side by side slowed the suite
+    # about fivefold on `hopper`, and a solver test timed out. `queue: max`
+    # makes the others wait; by default GitHub cancels all but the newest.
     concurrency:
-      group: xquad-windows-hopper
+      group: xquad-${{ inputs.runner }}
       cancel-in-progress: false
+      queue: max
     if: >-
       inputs.run_windows &&
       vars.XQUAD_WINDOWS_SUITE != 'off' &&
