@@ -53,7 +53,7 @@ they do that work. An instruction that cannot pay the charge fails with
 `StepLimitExceeded` and does none of the work it would have charged for.
 `Vm::steps()` reports the metered total; `Vm::instructions()` reports the
 plain dispatch count, which is always less than or equal to `steps()`. See
-[`spec/xqvm/METERING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/METERING.md)
+[`spec/xqvm/METERING.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/METERING.md)
 for the full cost model, including the per-opcode charges and the
 constants they use.
 
@@ -119,7 +119,7 @@ reads the result back.
 ## VM runtime errors
 
 Produced by `xqvm::Error`
-([`xqvm/src/error.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/error.rs))
+([`xqvm/src/error.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/error.rs))
 while a program is executing. Every variant that carries a byte position
 (`pos`) can be turned into a `RuntimeDiagnostic` via `Error::into_diagnostic`,
 which disassembles the program and points at the failing instruction.
@@ -157,7 +157,7 @@ which disassembles the program and points at the failing instruction.
 ## Verifier errors
 
 Produced by `xqvm::verifier::VerifierError`
-([`xqvm/src/verifier/error.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/verifier/error.rs))
+([`xqvm/src/verifier/error.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/verifier/error.rs))
 before a program runs, by the four-phase pipeline described in
 [Verifier](verifier.md): structural, jump-target and loop-nesting checks;
 register type-state; must-init analysis; and stack depth.

@@ -102,5 +102,5 @@ diffing the 93 assigned byte values against the complete `0x00`-`0xFF` space:
 
 `NOP` (`0xF0`) and `HALT` (`0xFF`) are the only two assigned bytes outside
 `0x00`-`0x7F`; every other byte in `0x80`-`0xFF` is illegal. See
-[`spec/xqvm/ISA.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ISA.md#reserved-opcodes)
+[`spec/xqvm/ISA.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ISA.md#reserved-opcodes)
 for the normative list, organised the same way.

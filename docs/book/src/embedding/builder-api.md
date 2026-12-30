@@ -2,7 +2,7 @@
 
 `InstructionBuilder` is a fluent Rust API for constructing XQVM bytecode
 programmatically, without going through the text assembler. It lives in the
-[`xqvm`](https://gitlab.com/quip.network/xquad/-/tree/main/xqvm) crate.
+[`xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm) crate.
 
 ## Basic Usage
 

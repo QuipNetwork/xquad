@@ -86,10 +86,10 @@ The raw FFI surface stays available as `xqffi.vm.Vm`.
 
 ## Also see
 
-- [`xqffi`](https://gitlab.com/quip.network/xquad/-/tree/main/xqffi) -- PyO3 FFI bindings (low-level / conformance).
-- [`xqcp`](https://gitlab.com/quip.network/xquad/-/tree/main/xqcp) -- constraint-programming DSL.
-- [`xqsa`](https://gitlab.com/quip.network/xquad/-/tree/main/xqsa) -- solver adapters.
-- [Running Programs](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/running/README.md) -- end-to-end tour including the Program/Session, `xqffi.vm`, and `xquad.vm` surfaces.
+- [`xqffi`](https://github.com/QuipNetwork/xquad/-/tree/main/xqffi) -- PyO3 FFI bindings (low-level / conformance).
+- [`xqcp`](https://github.com/QuipNetwork/xquad/-/tree/main/xqcp) -- constraint-programming DSL.
+- [`xqsa`](https://github.com/QuipNetwork/xquad/-/tree/main/xqsa) -- solver adapters.
+- [Running Programs](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/running/README.md) -- end-to-end tour including the Program/Session, `xqffi.vm`, and `xquad.vm` surfaces.
 
 ## License
 

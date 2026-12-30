@@ -5,7 +5,7 @@ constraints, expanding into linear and quadratic coefficient deltas
 automatically. The model register must hold a `Model` in model mode.
 Grid-based opcodes (`ONEHOTR`, `ONEHOTC`) read the grid dimensions set by
 `RESIZE` and require them, in both halves of the grid precondition
-[`spec/xqvm/ISA.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ISA.md#xqmx-grid)
+[`spec/xqvm/ISA.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ISA.md#xqmx-grid)
 states normatively. On a model with no grid set (`rows` and `cols` both
 `0`) both raise `InvalidGridDimensions` rather than expanding over
 nothing, so forgetting `RESIZE` fails at the instruction that needed it

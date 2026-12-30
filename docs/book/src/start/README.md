@@ -7,7 +7,7 @@ from here with a real run.
 
 ## Install
 
-The [root README's Install section](https://gitlab.com/quip.network/xquad/-/blob/main/README.md#install)
+The [root README's Install section](https://github.com/QuipNetwork/xquad/-/blob/main/README.md#install)
 is the canonical install reference for both ecosystems this project ships
 into -- prebuilt wheel platforms, the Rust toolchain required to build the
 `xqffi` extension from source, and installing individual Python packages
@@ -57,7 +57,7 @@ does not put them on disk. Get one and set up the
 Python workspace once:
 
 ```sh
-git clone https://gitlab.com/quip.network/xquad.git
+git clone https://github.com/QuipNetwork/xquad.git
 cd xquad
 make deps-py
 ```

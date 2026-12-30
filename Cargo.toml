@@ -11,7 +11,7 @@ members = [
 exclude = [ "fixtures/pallet-xqvm" ]
 
 [workspace.package]
-repository = "https://gitlab.com/quip.network/xquad"
+repository = "https://github.com/QuipNetwork/xquad"
 license    = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
