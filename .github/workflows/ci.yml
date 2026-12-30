@@ -578,7 +578,12 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ github.ref_name }}
-        run: make -s release-page > release-page.md
+        run: |
+          set -euo pipefail
+          # The runner's user owns the checkout, not the container's root, so
+          # git refuses to read the tag and history until it is told to.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make -s release-page > release-page.md
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
