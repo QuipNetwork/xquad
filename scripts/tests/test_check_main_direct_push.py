@@ -82,9 +82,8 @@ def run_push(repo: Path, before: str, **overrides: str) -> subprocess.CompletedP
     if sys.platform == "win32":
         pytest.skip("drives a bash script with POSIX tools on PATH; native Windows has neither")
     env = {**os.environ, "CI_COMMIT_BRANCH": "main", "CI_COMMIT_BEFORE_SHA": before, **overrides}
-    for name in ("CI_MERGE_REQUEST_IID", "CI_PROJECT_PATH"):
-        if name not in overrides:
-            env.pop(name, None)
+    if "CI_MERGE_REQUEST_IID" not in overrides:
+        env.pop("CI_MERGE_REQUEST_IID", None)
     return subprocess.run(["bash", str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -135,7 +134,7 @@ def test_merge_request_merge_passes_and_bare_merge_fails(tmp_path: Path) -> None
     git(repo, "merge", "--no-ff", "-q", "feature", "-m", "merge: branch 'feature' into 'main'")
     result = run_push(repo, before)
     assert result.returncode == 1
-    assert "no merge request produced" in result.stderr
+    assert "no pull request produced" in result.stderr
 
 
 MR_TRAILER = "refer to merge request quip.network/xquad!1"
@@ -185,7 +184,7 @@ def test_merge_request_reference_must_name_this_project(tmp_path: Path) -> None:
     )
     result = run_push(repo, before)
     assert result.returncode == 1
-    assert "no merge request produced" in result.stderr
+    assert "no pull request produced" in result.stderr
 
 
 def test_release_merge_is_judged_by_its_merge_commit_alone(tmp_path: Path) -> None:
@@ -211,3 +210,35 @@ def test_release_merge_is_judged_by_its_merge_commit_alone(tmp_path: Path) -> No
     result = run_push(repo, before)
     assert result.returncode == 0, result.stderr
     assert "1 first-parent commit(s)" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("subject", "code"),
+    [
+        ("Merge pull request #17 from QuipNetwork/ci/migrate", 0),
+        ("Merge pull request #18 from QuipNetwork/feature [skip ci]", 0),
+        ("Merge pull request #19 from contributor/feature", 0),
+        ("Merge branch 'feature'", 1),
+        ("Merge pull request from QuipNetwork/feature", 1),
+        ("chore: revert Merge pull request #17 from QuipNetwork/feature", 1),
+    ],
+)
+def test_github_merge_is_recognised_by_its_subject(tmp_path: Path, subject: str, code: int) -> None:
+    repo, before = released_repo(tmp_path)
+    git(repo, "switch", "-q", "-c", "feature")
+    (repo / "README.md").write_text("hello\n")
+    commit_all(repo, "docs: add readme")
+    git(repo, "switch", "-q", "main")
+    git(repo, "merge", "--no-ff", "-q", "feature", "-m", subject, "-m", "docs: add readme")
+    result = run_push(repo, before)
+    assert result.returncode == code, result.stderr
+
+
+def test_github_merge_subject_on_a_plain_commit_fails(tmp_path: Path) -> None:
+    """The subject only counts on a commit that has two parents."""
+    repo, before = released_repo(tmp_path)
+    (repo / "README.md").write_text("hello\n")
+    commit_all(repo, "Merge pull request #17 from QuipNetwork/feature")
+    result = run_push(repo, before)
+    assert result.returncode == 1
+    assert "does not change the workspace version" in result.stderr

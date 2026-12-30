@@ -83,7 +83,7 @@ calls the Python code makes, not from `--n` at the command line.
 
 ## What `compile_encoder` Does
 
-Per [`spec/xqcp/COMPILER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/COMPILER.md),
+Per [`spec/xqcp/COMPILER.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/COMPILER.md),
 the encoder partitions the action list into inputs, the model allocation,
 and a body that splits again into objective and constraint blocks: a
 top-level block is a constraint block if it contains any of
@@ -100,7 +100,7 @@ The output section is fixed: `PUSH 0` / `OUTPUT r{model}` / `HALT`, since an
 encoder's only output, always on slot `0`, is the model it built.
 
 Register allocation is one incrementing counter shared across the whole
-program. [`spec/xqcp/COMPILER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/COMPILER.md)
+program. [`spec/xqcp/COMPILER.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqcp/COMPILER.md)
 fixes the order. Inputs go first. A 2D model's cols register comes ahead
 of the model register; a 1D model has no cols register, so its model
 register follows the inputs directly. Loop variables, stowed values,

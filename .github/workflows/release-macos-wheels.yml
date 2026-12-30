@@ -1,0 +1,57 @@
+name: macOS wheels
+
+on:
+  workflow_call:
+    inputs:
+      run_wheels:
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  CARGO_HOME: ${{ github.workspace }}/.cargo
+  CARGO_TERM_COLOR: always
+  UV_LINK_MODE: copy
+  CI_PROJECT_DIR: ${{ github.workspace }}
+
+jobs:
+  wheels:
+    runs-on: [self-hosted, macOS, arm64]
+    timeout-minutes: 45
+    if: >-
+      (inputs.run_wheels || startsWith(github.ref, 'refs/tags/v')) &&
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+      - name: Ensure Rust
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.cargo/bin:${CARGO_HOME}/bin:${PATH}"
+          bash scripts/ensure-rust-toolchain.sh
+          echo "${HOME}/.cargo/bin" >> "$GITHUB_PATH"
+          echo "${CARGO_HOME}/bin" >> "$GITHUB_PATH"
+      - name: Build macOS wheels
+        run: make -k check-macos-wheels
+      - name: Upload macOS wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-wheels
+          path: dist-macos/
+          retention-days: 7

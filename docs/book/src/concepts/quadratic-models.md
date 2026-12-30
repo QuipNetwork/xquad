@@ -171,7 +171,7 @@ instruction -- which linear and quadratic coefficients change by how much
 -- is reference material, not a concept, and lives on
 [High-Level Constraints](../xqvm/instructions/constraints.md) and in the
 normative
-[HLF specification](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/HLF.md).
+[HLF specification](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/HLF.md).
 This page is not repeating that table; the mechanism above is what to carry
 forward from it.
 

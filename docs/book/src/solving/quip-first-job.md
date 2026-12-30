@@ -218,7 +218,7 @@ As of 2026-10-15, at `specVersion 119`, a job costs 1 AGLS in reward
 plus about 0.0020 AGLS in fee: about 1.0020 AGLS in total. The reward is
 the chain's `MinReward`, a runtime constant. It is charged to gate
 submissions and maps to no measured compute: the runtime declares
-[`type VM = NoOpVm`](https://gitlab.com/quip.network/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L650),
+[`type VM = NoOpVm`](https://github.com/QuipNetwork/quip-validator/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L650),
 so the chain meters none of the solver's work. The fee is metered,
 burned, and does not rise with congestion. AGLS on `aglais` comes free
 from the faucet. Both figures move when the runtime is upgraded, so read
