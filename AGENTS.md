@@ -460,37 +460,31 @@ uv pin from the Makefile and repeats the `test-py` and `test-quip-sign`
 selections, which `scripts/tests/test_run_windows_tests.py` holds to the
 Makefile's.
 
-Tag and protected-ref runs go to `hopper`, registered as a protected
-runner and tagged `windows-protected`; every other run goes to a separate
-runner tagged `windows-unprotected`. The rules pick the tag through
-`WINDOWS_RUNNER_TAG`. A merge request between two protected branches,
-such as a release merge request, counts as protected and carries the
-protected variables, so it goes to `hopper` as well; any other merge
-request takes the unprotected runner. The tag only routes: the runner's
-protected flag is what keeps unprotected pipelines off `hopper`, so a job
-in one that asks for `windows-protected` stays pending. A runner on a persistent
-machine still keeps state between its own jobs, so the job also hardens
-each run. It sets `XQUAD_WINDOWS_BUILD_DIR_TOOLS=1`, which makes the
-script fetch uv, rustup and the toolchain into the build directory on
-every run, the first two against pinned checksums, keep `CARGO_HOME`,
-`RUSTUP_HOME` and `TEMP` there, drop the runner account's profile from
-`PATH`, clear the environment variables that steer those tools, read no
-user-level uv config, and fail if a tool resolves anywhere else, if uv
-has a system config, or if a cargo config or a `pyproject.toml` sits
-above the checkout; run by hand without it, the script uses the host's
-rustup. A `UV_VERSION` bump in the Makefile needs the new checksum in
-`scripts/run-windows-tests.ps1`. The job caches nothing
-(`cache: []`, which also keeps it off the pipeline-wide default):
-restoring `target/` took as long as it saved, and carried build-script
-executables from one job to the next. What a run still takes from its
-host -- the system tools, the runner's own `PATH` directory, and files
-the runner account can write outside the build directory that a tool
-finds on its own -- is shared between the jobs of that runner, so one
-merge request can still affect the next on the unprotected runner. The
-two runners are separate machines, and neither service may run as
-LocalSystem. Each runs one `test:windows` at a time, through a
-`resource_group` named after the runner's tag. `test:windows`' comment in
-`.gitlab/ci/test.yml`, QUI-2713 and QUI-2762 carry the detail.
+Tags and pushes to protected branches run on `hopper`, labelled
+`windows-protected`; every other run, pull requests included, goes to a
+separate machine labelled `windows-unprotected`. `.github/workflows/ci.yml`
+picks the label and passes it to `test-windows.yml`. The label only routes:
+GitHub has no protected flag for runners, so a pull request that edits the
+workflows can still ask for `hopper`, and only that runner's own
+configuration can refuse it. A persistent machine also keeps state between
+its own jobs, so the job hardens each run. It sets
+`XQUAD_WINDOWS_BUILD_DIR_TOOLS=1`, which makes the script fetch uv, rustup
+and the toolchain into the build directory on every run, the first two
+against pinned checksums, keep `CARGO_HOME`, `RUSTUP_HOME` and `TEMP`
+there, drop the runner account's profile from `PATH`, clear the environment
+variables that steer those tools, read no user-level uv config, and fail if
+a tool resolves anywhere else, if uv has a system config, or if a cargo
+config or a `pyproject.toml` sits above the checkout; run by hand without
+it, the script uses the host's rustup. A `UV_VERSION` bump in the Makefile
+needs the new checksum in `scripts/run-windows-tests.ps1`. The job caches
+nothing: restoring `target/` took as long as it saved, and carried
+build-script executables from one job to the next. What a run still takes
+from its host -- the system tools, the runner's own `PATH` directory, and
+files the runner account can write outside the build directory that a tool
+finds on its own -- is shared between the jobs of that runner, so one pull
+request can still affect the next on the unprotected runner. Each machine
+runs one Windows job at a time and the others wait, through a concurrency
+group named after the label. QUI-2713 and QUI-2762 carry the detail.
 
 **CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
 

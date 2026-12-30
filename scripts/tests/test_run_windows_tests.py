@@ -23,7 +23,7 @@ would notice the two drifting apart: the Windows job would go on passing
 over a suite that is no longer the one Linux runs. These tests read both
 files as text, so they hold the script to the Makefile on any platform.
 
-The rest hold the script and the `test:windows` job to each other on what a
+The rest hold the script and the Windows CI job to each other on what a
 run may take from the persistent Windows runners (QUI-2713, QUI-2762): tools
 only from the build directory, only tag and protected-ref runs on the
 protected runner, and no cache.
@@ -45,7 +45,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "run-windows-tests.ps1"
 MAKEFILE = ROOT / "Makefile"
-TEST_YML = ROOT / ".gitlab" / "ci" / "test.yml"
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def _makefile_selection(target: str) -> tuple[list[str], str]:
@@ -117,57 +117,50 @@ def test_script_restores_a_missing_xqffi_extension_before_pytest() -> None:
     assert 'compgen -G "xqffi/xqffi*.pyd"' in (ROOT / "scripts" / "ensure-xqffi.sh").read_text(encoding="utf-8")
 
 
-class _CiLoader(yaml.SafeLoader):
-    """A safe loader that reads GitLab's `!reference` tags as plain lists."""
-
-
-_CiLoader.add_multi_constructor("!", lambda loader, _suffix, node: loader.construct_sequence(node))
-
-
 def _windows_job() -> dict:
-    return yaml.load(TEST_YML.read_text(encoding="utf-8"), Loader=_CiLoader)["test:windows"]
+    return yaml.safe_load((WORKFLOWS / "test-windows.yml").read_text(encoding="utf-8"))["jobs"]["windows"]
+
+
+def _windows_call() -> dict:
+    """The ci.yml job that calls test-windows.yml."""
+    return yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]["windows"]
 
 
 def test_job_runs_the_script_with_build_dir_tools() -> None:
     """The variable the job sets is the one the script reads, and CARGO_HOME is the build directory's."""
-    job = _windows_job()
-    assert job["variables"]["XQUAD_WINDOWS_BUILD_DIR_TOOLS"] == "1"
+    env = _windows_job()["env"]
+    assert env["XQUAD_WINDOWS_BUILD_DIR_TOOLS"] == "1"
     assert "$BuildDirTools = $env:XQUAD_WINDOWS_BUILD_DIR_TOOLS -eq '1'" in SCRIPT.read_text(encoding="utf-8")
-    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
-    assert root["variables"]["CARGO_HOME"] == "${CI_PROJECT_DIR}/.cargo"
+    assert env["CARGO_HOME"] == "${{ github.workspace }}/.cargo"
 
 
 def test_job_caches_nothing() -> None:
-    """An explicit empty list: without the key the job inherits the default cache, `.cargo/bin/` included."""
-    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
-    assert root["default"]["cache"], "nothing to opt out of: drop `cache: []` and this test"
-    assert _windows_job()["cache"] == []
+    """`target/` holds build scripts cargo runs, so a cache would carry executables between jobs."""
+    uses = [step["uses"] for step in _windows_job()["steps"] if "uses" in step]
+    assert uses, "expected the checkout step at least"
+    assert not [action for action in uses if "cache" in action]
 
 
 def test_each_runner_takes_one_windows_run_at_a_time() -> None:
-    """The lock is named after the runner's tag, so the two machines do not wait for each other."""
-    assert _windows_job()["resource_group"] == "$WINDOWS_RUNNER_TAG"
+    """The group is named after the label, so the machines do not wait for each other, and waiting runs are kept."""
+    assert _windows_job()["concurrency"] == {
+        "group": "xquad-${{ inputs.runner }}",
+        "cancel-in-progress": False,
+        "queue": "max",
+    }
 
 
-def test_protected_refs_and_tags_run_on_the_protected_runner() -> None:
-    """A run that carries protected variables never asks for the unprotected runner, a release merge request's included.
-
-    GitLab takes the first rule that matches, so the protected rule names no
-    pipeline source and comes before the merge request rule.
-    """
-    job = _windows_job()
-    assert "$WINDOWS_RUNNER_TAG" in job["tags"]
-    assert not {"windows", "windows-protected", "windows-unprotected"} & set(job["tags"])
-    assert job["variables"]["WINDOWS_RUNNER_TAG"] == "windows-unprotected"
-    tags = {rule["if"]: rule.get("variables", {}).get("WINDOWS_RUNNER_TAG") for rule in job["rules"]}
-    assert tags["$CI_COMMIT_TAG"] == "windows-protected"
-    assert tags['$CI_COMMIT_REF_PROTECTED == "true"'] == "windows-protected"
-    assert tags['$CI_PIPELINE_SOURCE == "merge_request_event"'] is None
-    assert tags["$CI_COMMIT_BRANCH"] is None
-    assert {value for value in tags.values() if value is not None} == {"windows-protected"}
-    conditions = list(tags)
-    merge_request_rule = conditions.index('$CI_PIPELINE_SOURCE == "merge_request_event"')
-    assert conditions.index('$CI_COMMIT_REF_PROTECTED == "true"') < merge_request_rule
+def test_only_tags_and_protected_branches_ask_for_the_protected_runner() -> None:
+    """The job takes its label from ci.yml, and a pull request never gets the protected one."""
+    labels = _windows_job()["runs-on"]
+    assert "${{ inputs.runner }}" in labels
+    assert not {"windows-protected", "windows-unprotected"} & set(labels)
+    call = _windows_call()
+    assert call["uses"] == "./.github/workflows/test-windows.yml"
+    assert " ".join(call["with"]["runner"].split()) == (
+        "${{ github.event_name != 'pull_request' && (github.ref_type == 'tag' || github.ref_protected) "
+        "&& 'windows-protected' || 'windows-unprotected' }}"
+    )
 
 
 def test_build_dir_tools_keep_the_host_rust_off_path() -> None:
@@ -242,15 +235,16 @@ def test_build_dir_tools_clear_the_variables_that_steer_the_tools() -> None:
     kept_list = re.search(r"\$keptVariables = @\(([^)]*)\)", block)
     assert kept_list is not None
     kept = set(re.findall(r"'([^']+)'", kept_list.group(1)))
-    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
-    set_by_yaml = {name for name in {**root["variables"], **_windows_job()["variables"]} if steering.match(name)}
+    set_by_yaml = {name for name in _windows_job()["env"] if steering.match(name)}
     assert kept == set_by_yaml
 
 
 def test_job_starts_powershell_by_its_own_path() -> None:
     """A bare `powershell` is looked up on PATH, which starts with a directory a job can write to."""
-    command = _windows_job()["script"][0]
-    assert command.startswith('& "$PSHOME\\powershell.exe" ')
+    (step,) = [step for step in _windows_job()["steps"] if "run-windows-tests.ps1" in step.get("run", "")]
+    command = step["run"]
+    assert step["shell"] == "cmd"
+    assert command.startswith('"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" ')
     assert "-File scripts/run-windows-tests.ps1" in command
 
 
