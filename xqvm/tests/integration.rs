@@ -24,7 +24,9 @@
 )]
 
 use xqvm::bytecode::{InstructionBuilder, Register};
-use xqvm::{Domain, Error, Instruction, RegVal, StackEffect, Vm};
+use xqvm::{
+    DEFAULT_MEMORY_LIMIT, DEFAULT_STEP_LIMIT, Domain, Error, Instruction, RegVal, StackEffect, Vm,
+};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -3575,6 +3577,127 @@ fn iterating_a_model_vec_costs_what_outputting_the_same_model_costs() {
     assert_eq!(
         iter_charge, output_charge,
         "ITER and OUTPUT must price one model copy identically"
+    );
+}
+
+/// Run `ITER r0 / LVAL r1 / NEXT / HALT` over a one-model `vec<xqmx>` in
+/// `r0`, under the given allocation and step budgets.
+///
+/// No bytecode can append a model to a vec, so the vec is injected through
+/// `set_register`, the way a host that passes a `vec<xqmx>` would reach it.
+fn run_lval_over_one_model(
+    model: xqvm::XqmxModel,
+    memory_limit: u64,
+    step_limit: u64,
+) -> (Vm, Result<(), Error>) {
+    let mut b = InstructionBuilder::new();
+    b.emit_push(0).emit_push(1).emit_iter(Register(0));
+    b.emit_l_val(Register(1));
+    b.emit_next();
+    b.emit_halt();
+    let bytecode = b.build().expect("builder build");
+    let mut vm = Vm::new();
+    vm.set_memory_limit(memory_limit);
+    vm.set_step_limit(step_limit);
+    vm.set_register(0, RegVal::VecXqmx(vec![model]));
+    let result = vm.run(&bytecode);
+    (vm, result)
+}
+
+/// A six-variable model with one linear and one quadratic entry: its copy
+/// costs `6 * 8 + 32 + 48 = 128` bytes.
+fn six_variable_model() -> xqvm::XqmxModel {
+    let mut model = xqvm::XqmxModel::new(Domain::Binary, 6);
+    model.set_linear(0, 7);
+    model.set_quad(0, 1, 3);
+    model
+}
+
+const SIX_VARIABLE_MODEL_BYTES: u64 = 6 * 8 + 32 + 48;
+
+#[test]
+fn lval_of_a_model_element_charges_one_model_copy() {
+    // `LVAL` clones the current model out of the loop frame into a
+    // register. It charged the steps for that clone but not the bytes, so
+    // a loop body could make uncharged model copies while `INPUT`, `OUTPUT`
+    // and `ITER` all charged the same copy at `model_bytes` (QUI-2545).
+    let (vm, result) = run_lval_over_one_model(
+        six_variable_model(),
+        DEFAULT_MEMORY_LIMIT,
+        DEFAULT_STEP_LIMIT,
+    );
+    result.expect("vm run");
+    assert_eq!(
+        vm.memory_used(),
+        2 * SIX_VARIABLE_MODEL_BYTES,
+        "one copy into the loop frame by ITER, one into r1 by LVAL"
+    );
+}
+
+#[test]
+fn lval_is_refused_when_the_budget_cannot_pay_the_model_copy() {
+    // One byte below what ITER and LVAL cost together: ITER is admitted,
+    // LVAL is refused, and it is refused before it clones, so r1 is never
+    // written.
+    let (vm, result) = run_lval_over_one_model(
+        six_variable_model(),
+        2 * SIX_VARIABLE_MODEL_BYTES - 1,
+        DEFAULT_STEP_LIMIT,
+    );
+    let err = result.expect_err("expected the budget to refuse the LVAL copy");
+    assert!(
+        matches!(err, Error::MemoryLimitExceeded { .. }),
+        "expected MemoryLimitExceeded, got {err:?}"
+    );
+    assert_eq!(vm.memory_used(), SIX_VARIABLE_MODEL_BYTES);
+    assert!(
+        matches!(vm.register(1), RegVal::Unset),
+        "the charge lands before the clone, so r1 stays unset"
+    );
+}
+
+#[test]
+fn lval_charges_bytes_before_steps() {
+    // `SPEC.md`'s error precedence: where an opcode pays both charges,
+    // bytes come before steps, so an LVAL that can afford neither raises
+    // `MemoryLimitExceeded`. The step limit is the cost of the run up to
+    // and including LVAL's own dispatch, so LVAL cannot pay its copy steps
+    // either.
+    let model = six_variable_model();
+    let steps_before_lval_copy = {
+        let (vm, result) =
+            run_lval_over_one_model(model.clone(), SIX_VARIABLE_MODEL_BYTES, DEFAULT_STEP_LIMIT);
+        assert!(
+            matches!(result, Err(Error::MemoryLimitExceeded { .. })),
+            "expected MemoryLimitExceeded, got {result:?}"
+        );
+        vm.steps()
+    };
+    let (_, result) =
+        run_lval_over_one_model(model, SIX_VARIABLE_MODEL_BYTES, steps_before_lval_copy);
+    assert!(
+        matches!(result, Err(Error::MemoryLimitExceeded { .. })),
+        "bytes are charged before steps, got {result:?}"
+    );
+}
+
+#[test]
+fn lval_of_an_int_element_charges_no_bytes() {
+    // Only a model element is copied out of the frame at a byte cost; an
+    // int lands in the register the way `LIDX`'s index does.
+    let mut b = InstructionBuilder::new();
+    b.emit_push(0).emit_push(2).emit_iter(Register(0));
+    b.emit_l_val(Register(1));
+    b.emit_next();
+    b.emit_halt();
+    let bytecode = b.build().expect("builder build");
+    let mut vm = Vm::new();
+    vm.set_register(0, RegVal::VecInt(vec![4, 5]));
+    vm.run(&bytecode).expect("vm run");
+    assert_eq!(
+        vm.memory_used(),
+        2 * 8,
+        "only ITER's copy of the two elements, at the variable rate"
     );
 }
 

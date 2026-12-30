@@ -106,8 +106,9 @@ A write that leaves a coefficient at 0 removes its entry, so a zeroed
 coefficient is not copied, though the write that zeroed it was still
 charged. The copy therefore never costs more than the allocator and the
 coefficient writes charged to build the model, and it is the same number
-wherever the copy happens -- through an `ITER`, or through `INPUT`/`OUTPUT`
-copying a whole register across the host boundary. A model does not get cheaper by being
+wherever the copy happens -- through an `ITER` into a loop frame, through an
+`LVAL` out of one, or through `INPUT`/`OUTPUT` copying a whole register
+across the host boundary. A model does not get cheaper by being
 duplicated through one opcode rather than another.
 
 The charge schedule is defined over program-visible quantities -- variables
