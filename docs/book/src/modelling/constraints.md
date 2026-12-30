@@ -63,7 +63,7 @@ quadratic: {(0, 1): 100, (0, 2): 100, (0, 3): 50, (1, 2): -50, (1, 3): 100, (2, 
 
 `atleast` and `atleastw` allocate slack variables and grow `model.size`
 directly, as part of their own expansion -- `ATLEAST`'s own expansion in
-[HLF.md](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/HLF.md)
+[HLF.md](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/HLF.md)
 builds the slack terms itself rather than composing with the `SLACK`
 instruction below. That is a real difference, not an implementation
 detail: `SLACK` takes no model operand and only appends to the
@@ -133,7 +133,7 @@ otherwise.
 `EQUALITY`'s expansion adds `penalty * a_k * (a_k - 2b)` and
 `2 * penalty * a_k * a_m` terms but drops the constant `penalty * b^2`,
 since it shifts every assignment's energy equally and does not change which
-one is optimal -- see [HLF.md](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/HLF.md).
+one is optimal -- see [HLF.md](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/HLF.md).
 Dropping a constant from the model does not drop it from `ENERGY`'s result:
 a feasible sample still carries `-penalty * b^2` as a fixed offset, because
 the terms that remain evaluate to exactly that once the constraint holds.

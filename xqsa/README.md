@@ -73,17 +73,17 @@ Driver prerequisites, per-backend parameters, embedding on a D-Wave QPU,
 the Quip network job lifecycle and its job orders, and what the reported
 energy means on
 fixed-precision hardware are covered in
-[Solving Overview](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/solving/README.md)
+[Solving Overview](https://github.com/QuipNetwork/xquad/blob/main/docs/book/src/solving/README.md)
 and its chapters. The normative reference is
-[`spec/xqsa/SPEC.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqsa/SPEC.md);
+[`spec/xqsa/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/SPEC.md);
 this package follows it, and any divergence here is a bug.
 
 ## Also see
 
-- [`xqffi`](https://github.com/QuipNetwork/xquad/-/tree/main/xqffi) -- pyo3 FFI bindings to the Rust runtime, including the `XqmxModel` and `XqmxSample` types the solvers take and return.
-- [`xqcp`](https://github.com/QuipNetwork/xquad/-/tree/main/xqcp) -- constraint-programming DSL that compiles to models this package can sample.
-- [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) -- the API layer and the `xquad` CLI; the one PyPI distribution, which also ships this package.
-- [Running Programs](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/running/README.md) -- end-to-end tour.
+- [`xqffi`](https://github.com/QuipNetwork/xquad/tree/main/xqffi) -- pyo3 FFI bindings to the Rust runtime, including the `XqmxModel` and `XqmxSample` types the solvers take and return.
+- [`xqcp`](https://github.com/QuipNetwork/xquad/tree/main/xqcp) -- constraint-programming DSL that compiles to models this package can sample.
+- [`xquad`](https://github.com/QuipNetwork/xquad/tree/main/xquad) -- the API layer and the `xquad` CLI; the one PyPI distribution, which also ships this package.
+- [Running Programs](https://github.com/QuipNetwork/xquad/blob/main/docs/book/src/running/README.md) -- end-to-end tour.
 
 ## License
 

@@ -57,10 +57,10 @@ assert!(!program.code().is_empty());
 
 ## Links out
 
-- [Bytecode encoding spec](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ENCODING.md) -- assembly syntax and binary format
-- [Normative VM spec](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md)
-- [`xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm) -- bytecode types and interpreter this crate targets
-- [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) -- the Python umbrella and the `xquad` CLI, which wraps this crate as `xquad vm asm`
+- [Bytecode encoding spec](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/ENCODING.md) -- assembly syntax and binary format
+- [Normative VM spec](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/SPEC.md)
+- [`xqvm`](https://github.com/QuipNetwork/xquad/tree/main/xqvm) -- bytecode types and interpreter this crate targets
+- [`xquad`](https://github.com/QuipNetwork/xquad/tree/main/xquad) -- the Python umbrella and the `xquad` CLI, which wraps this crate as `xquad vm asm`
 - [Repository](https://github.com/QuipNetwork/xquad)
 
 ## License

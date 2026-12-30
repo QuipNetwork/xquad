@@ -98,7 +98,7 @@ _MILLI_GRID_TOLERANCE = 1e-6
 # real hardware. Embedded in the i32-overflow ``EncodingError`` and in
 # ``SolverQuip``'s one-time allowed-value warning.
 QUIP_COEFFICIENTS_DOC_URL = (
-    "https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqsa/SOLVERS.md#coefficient-encoding-and-allowed-values"
+    "https://github.com/QuipNetwork/xquad/blob/main/spec/xqsa/SOLVERS.md#coefficient-encoding-and-allowed-values"
 )
 
 # Genesis default plain-Ising job spec (QUI-567). Confirmed against aglais

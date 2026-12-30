@@ -129,7 +129,7 @@ defect() {
     DEFECTS+=("${1}|${2}|${3}")
 }
 
-DEFECT_TRACKER='https://github.com/QuipNetwork/xquad/-/issues'
+DEFECT_TRACKER='https://github.com/QuipNetwork/xquad/issues'
 
 die_setup() {
     echo "error: $1" >&2
@@ -457,7 +457,7 @@ check_page_links() {
                 resolved="$(normalise_path "${page_dir:+${page_dir}/}${target}")"
                 if [[ "${resolved}" == ".." || "${resolved}" == "../"* ]]; then
                     failed=1
-                    echo "error: page-link: ${rel}:${lineno}: ${link} resolves outside docs/book/src, so it cannot resolve in the built site; link the file on GitLab by its full URL instead" >&2
+                    echo "error: page-link: ${rel}:${lineno}: ${link} resolves outside docs/book/src, so it cannot resolve in the built site; link the file on GitHub by its full URL instead" >&2
                     continue
                 fi
 

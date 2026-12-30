@@ -238,5 +238,5 @@ separately: a constraint call made only inside one still constrains the
 model, but prints under `; === Objective ===` instead of
 `; === Constraints ===`. Call constraint methods directly inside the
 enclosing `range` instead, the way
-[`examples/set_cover/runner.py`](https://github.com/QuipNetwork/xquad/-/blob/main/examples/set_cover/runner.py)
+[`examples/set_cover/runner.py`](https://github.com/QuipNetwork/xquad/blob/main/examples/set_cover/runner.py)
 does, if you want the section comment to match.

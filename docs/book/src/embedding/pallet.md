@@ -1,13 +1,13 @@
 # Pallet Fixture
 
-[`pallet-xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/fixtures/pallet-xqvm)
+[`pallet-xqvm`](https://github.com/QuipNetwork/xquad/tree/main/fixtures/pallet-xqvm)
 embeds `xqvm` inside a Substrate FRAME runtime, as a compile-time and
 runtime integration gate. Its own module documentation states the purpose
 plainly: if `xqvm`'s public API changes in a way that breaks Substrate
 pallet integration, CI fails here first.
 `fixtures/pallet-xqvm` is an excluded member of the main Cargo workspace,
 declared in
-[`Cargo.toml`](https://github.com/QuipNetwork/xquad/-/blob/main/Cargo.toml),
+[`Cargo.toml`](https://github.com/QuipNetwork/xquad/blob/main/Cargo.toml),
 because it pulls in a heavy polkadot-sdk git dependency.
 Treat this chapter as a reference integration and a fixture to build on,
 not as a supported deployment path with its own release cycle. Which
@@ -16,7 +16,7 @@ to admit them, is stated separately in
 [On-Chain Admissibility](admissibility.md).
 
 CI still runs it, and blocks on it. `test:substrate` in
-[`.gitlab/ci/test.yml`](https://github.com/QuipNetwork/xquad/-/blob/main/.gitlab/ci/test.yml)
+[`.gitlab/ci/test.yml`](https://github.com/QuipNetwork/xquad/blob/main/.gitlab/ci/test.yml)
 is path-gated: on a merge request or a feature branch it runs only when
 the diff touches `xqvm`, the fixture, or the files that define the job
 itself, and it runs unconditionally on protected refs and release tags.
@@ -26,7 +26,7 @@ test-substrate-fixture` runs `cargo test --manifest-path
 fixtures/pallet-xqvm/Cargo.toml`, exercising eight pallet tests plus two
 runtime-integrity checks FRAME generates from `construct_runtime!`. Every
 claim below is checked against
-[`fixtures/pallet-xqvm/src/lib.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/fixtures/pallet-xqvm/src/lib.rs).
+[`fixtures/pallet-xqvm/src/lib.rs`](https://github.com/QuipNetwork/xquad/blob/main/fixtures/pallet-xqvm/src/lib.rs).
 
 ## Configuration
 

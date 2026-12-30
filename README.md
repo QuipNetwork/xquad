@@ -17,7 +17,7 @@ Think of it as **LLVM for quadratic models** -- a common intermediate
 representation that lets you write a problem once and retarget it to any
 supported backend.
 
-- **Spec-first.** Every behaviour is nailed down in [`spec/xqvm/SPEC.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md)
+- **Spec-first.** Every behaviour is nailed down in [`spec/xqvm/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/SPEC.md)
   and the VM is mechanically held to it: every committed conformance vector
   runs `xqvm` in CI against the outcome the spec prescribes, and a mismatch
   fails the build.
@@ -63,11 +63,11 @@ The base install includes CPU simulated annealing only. To use GPU or quantum ha
 | D-Wave Advantage QPU (`dwave`) | `pip install 'xquad[dwave]'` | D-Wave Leap account + API token |
 | Quip Network solver (`quip`) | `pip install 'xquad[quip]'` | `QUIP_RPC_URL` + a configured signer |
 
-Extras are composable: `pip install 'xquad[cuda,dwave]'`. See [`xqsa/README.md`](https://github.com/QuipNetwork/xquad/-/blob/main/xqsa/README.md#install) for driver prerequisites and per-solver quick-starts.
+Extras are composable: `pip install 'xquad[cuda,dwave]'`. See [`xqsa/README.md`](https://github.com/QuipNetwork/xquad/blob/main/xqsa/README.md#install) for driver prerequisites and per-solver quick-starts.
 
 For a guided walkthrough that installs XQuad, verifies it, and runs a
 complete problem end to end, see
-[Install XQuad](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/start/README.md) in the book.
+[Install XQuad](https://github.com/QuipNetwork/xquad/blob/main/docs/book/src/start/README.md) in the book.
 
 ## Package map
 
@@ -75,17 +75,17 @@ Two Rust crates on **crates.io**:
 
 | Crate | Description |
 |---|---|
-| [`xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm) | X-Quadratic Virtual Machine interpreter, bytecode codec, opcode table (`no_std + alloc`) |
-| [`xqasm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqasm) | `.xqasm` text-format assembler |
+| [`xqvm`](https://github.com/QuipNetwork/xquad/tree/main/xqvm) | X-Quadratic Virtual Machine interpreter, bytecode codec, opcode table (`no_std + alloc`) |
+| [`xqasm`](https://github.com/QuipNetwork/xquad/tree/main/xqasm) | `.xqasm` text-format assembler |
 
 One Python distribution on **PyPI**, `xquad`, carrying four packages:
 
 | Package | Description |
 |---|---|
-| [`xqffi`](https://github.com/QuipNetwork/xquad/-/tree/main/xqffi) | PyO3 FFI bindings for `xqvm` + `xqasm` (`xqffi.vm`, `xqffi.asm`, `xqffi.checker`) |
-| [`xqcp`](https://github.com/QuipNetwork/xquad/-/tree/main/xqcp) | Constraint-programming DSL that compiles to `.xqasm` |
-| [`xqsa`](https://github.com/QuipNetwork/xquad/-/tree/main/xqsa) | Solver adapters -- CPU/GPU annealers, D-Wave QPU, Quip network |
-| [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) | Umbrella package with interactive `Program` / `Session` / `RunResult` API, and the `xquad` CLI (`xquad vm asm` / `dis` / `run` / `check`) |
+| [`xqffi`](https://github.com/QuipNetwork/xquad/tree/main/xqffi) | PyO3 FFI bindings for `xqvm` + `xqasm` (`xqffi.vm`, `xqffi.asm`, `xqffi.checker`) |
+| [`xqcp`](https://github.com/QuipNetwork/xquad/tree/main/xqcp) | Constraint-programming DSL that compiles to `.xqasm` |
+| [`xqsa`](https://github.com/QuipNetwork/xquad/tree/main/xqsa) | Solver adapters -- CPU/GPU annealers, D-Wave QPU, Quip network |
+| [`xquad`](https://github.com/QuipNetwork/xquad/tree/main/xquad) | Umbrella package with interactive `Program` / `Session` / `RunResult` API, and the `xquad` CLI (`xquad vm asm` / `dis` / `run` / `check`) |
 
 The one Rust package without a crates.io artefact is the `xqffi` pyo3
 crate itself -- it ships compiled inside the `xquad` wheel rather than as a
@@ -139,7 +139,7 @@ assert dict(result.outputs) == {0: 42}
 `Program.load(bytes)` takes wire-format bytecode; `Session.run()`
 returns a `RunResult` with dict-keyed outputs (unset slots present as
 `None`), residual stack, and step count. See
-[Running Programs](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/running/README.md) for the full tour.
+[Running Programs](https://github.com/QuipNetwork/xquad/blob/main/docs/book/src/running/README.md) for the full tour.
 
 #### Low-level / conformance surface
 
@@ -164,7 +164,7 @@ limits across runs, and hands back the `xqffi` types unchanged.
 
 ### End-to-end worked example
 
-[`examples/tsp/`](https://github.com/QuipNetwork/xquad/-/tree/main/examples/tsp) shows a full Travelling Salesman Problem
+[`examples/tsp/`](https://github.com/QuipNetwork/xquad/tree/main/examples/tsp) shows a full Travelling Salesman Problem
 driven from the `xqcp` DSL through the VM and `xqsa` solver:
 
 ```sh
@@ -192,9 +192,9 @@ magic, version, calldata/output-slot counts, code length, and a CRC-32
 checksum of the payload -- followed by the instruction stream: an
 opcode byte followed by its operands in big-endian byte order.
 
-See [`docs/book/src/xqvm/opcodes.md`](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/xqvm/opcodes.md) for
+See [`docs/book/src/xqvm/opcodes.md`](https://github.com/QuipNetwork/xquad/blob/main/docs/book/src/xqvm/opcodes.md) for
 the opcode reference and
-[`spec/xqvm/SPEC.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md) for the normative spec.
+[`spec/xqvm/SPEC.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/SPEC.md) for the normative spec.
 
 ## Development
 
@@ -232,11 +232,11 @@ make conformance  # the specification vectors under xqvm/tests/vectors/
 
 ### Contributing
 
-See [CONTRIBUTING.md](https://github.com/QuipNetwork/xquad/-/blob/main/CONTRIBUTING.md) for the development workflow, commit
+See [CONTRIBUTING.md](https://github.com/QuipNetwork/xquad/blob/main/CONTRIBUTING.md) for the development workflow, commit
 conventions, and DCO sign-off requirements. Agent guidelines for AI coding
-assistants are in [AGENTS.md](https://github.com/QuipNetwork/xquad/-/blob/main/AGENTS.md); cutting a release is documented in
-[RELEASING.md](https://github.com/QuipNetwork/xquad/-/blob/main/RELEASING.md).
+assistants are in [AGENTS.md](https://github.com/QuipNetwork/xquad/blob/main/AGENTS.md); cutting a release is documented in
+[RELEASING.md](https://github.com/QuipNetwork/xquad/blob/main/RELEASING.md).
 
 ## License
 
-Licensed under the [GNU Affero General Public License v3.0 or later](https://github.com/QuipNetwork/xquad/-/blob/main/LICENSE).
+Licensed under the [GNU Affero General Public License v3.0 or later](https://github.com/QuipNetwork/xquad/blob/main/LICENSE).

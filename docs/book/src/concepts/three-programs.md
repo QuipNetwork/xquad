@@ -3,7 +3,7 @@
 An optimisation problem in XQuad is three independent programs sharing one
 instruction set: an encoder, a verifier, and a decoder. They communicate
 only through [calldata](../xqvm/io.md) in and outputs out. `xqvm`'s
-[Three-Program Architecture](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md)
+[Three-Program Architecture](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/SPEC.md)
 defines this shape, so it is not something `xqcp` adds on top. Nothing in
 the instruction set enforces it -- see [Beyond `xqcp`](#beyond-xqcp) -- but
 every tool in the toolchain assumes it.

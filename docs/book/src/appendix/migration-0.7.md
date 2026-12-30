@@ -23,7 +23,7 @@ Every other charge is unchanged. A scan of a model over two or more cells
 already cost at least 6 steps, scans of a sample are unchanged, and `ENERGY`
 charges the same total as before. The full schedule, with the measurements
 behind it, is in
-[`spec/xqvm/METERING.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/METERING.md).
+[`spec/xqvm/METERING.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/METERING.md).
 
 A program that ran close to its step limit can now stop with
 `StepLimitExceeded`. If you set a limit with `Session.set_step_limit`,

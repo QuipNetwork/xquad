@@ -7,7 +7,7 @@ from here with a real run.
 
 ## Install
 
-The [root README's Install section](https://github.com/QuipNetwork/xquad/-/blob/main/README.md#install)
+The [root README's Install section](https://github.com/QuipNetwork/xquad/blob/main/README.md#install)
 is the canonical install reference for both ecosystems this project ships
 into -- prebuilt wheel platforms and the Rust toolchain required to build the
 `xqffi` extension from source.

@@ -173,7 +173,7 @@ def build(version: str, prev: str, summary: str, log: str) -> str:
         "",
         "</details>",
         "",
-        f"**Full diff**: [{prev}...v{version}]({REPO}/-/compare/{prev}...v{version})",
+        f"**Full diff**: [{prev}...v{version}]({REPO}/compare/{prev}...v{version})",
     ]
     page = "\n".join(lines) + "\n"
     leaks = sorted(set(TICKET_ID.findall(page)), key=lambda t: int(t.partition("-")[2]))

@@ -2,7 +2,7 @@
 
 `spec/xqvm/` says what an XQVM program must do, and the Rust `xqvm` crate
 this book documents implements it. The specification vectors --
-[`xqvm/tests/vectors/`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm/tests/vectors) -- are the mechanical
+[`xqvm/tests/vectors/`](https://github.com/QuipNetwork/xquad/tree/main/xqvm/tests/vectors) -- are the mechanical
 check that the crate does what the spec says. This page explains what
 their result means for you: whether you are embedding `xqvm` or deciding
 how much to trust it.
@@ -45,7 +45,7 @@ Vectors are grouped, for human navigation, into eight directories under
 `xqvm/tests/vectors/`: `arithmetic`, `constraints`, `control-flow`,
 `energy`, `index-math`, `metering`, `vector-ops`, and `xqmx-grid`. These
 names are not the same vocabulary as
-[`opcodes.yaml`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/opcodes.yaml)'s
+[`opcodes.yaml`](https://github.com/QuipNetwork/xquad/blob/main/xqvm/opcodes.yaml)'s
 own `category` field, which has 15 values and matches `spec/xqvm/SPEC.md`'s
 section names, not the vector directories. Only five names happen to
 coincide (`arithmetic`, `control-flow`, `index-math`, `vector-ops`,
@@ -137,7 +137,7 @@ it does when it succeeds.
 
 Coverage reports; it does not gate on completeness, which would fail
 today. It does gate on regression --
-[`xqvm/tests/vector_suite/coverage.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/tests/vector_suite/coverage.rs)
+[`xqvm/tests/vector_suite/coverage.rs`](https://github.com/QuipNetwork/xquad/blob/main/xqvm/tests/vector_suite/coverage.rs)
 holds both numbers as floors that a merge request may raise and may not
 lower without saying why.
 

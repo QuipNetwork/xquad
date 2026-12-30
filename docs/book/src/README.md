@@ -30,10 +30,10 @@ Two Rust crates, published to crates.io:
 
 | Crate | Role |
 |---|---|
-| [`xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm) | Bytecode definitions, opcode table, instruction builder, binary codec, an incremental instruction-stream reader, the VM interpreter, and a disassembler |
-| [`xqasm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqasm) | Text assembler: `.xqasm` source to bytecode |
+| [`xqvm`](https://github.com/QuipNetwork/xquad/tree/main/xqvm) | Bytecode definitions, opcode table, instruction builder, binary codec, an incremental instruction-stream reader, the VM interpreter, and a disassembler |
+| [`xqasm`](https://github.com/QuipNetwork/xquad/tree/main/xqasm) | Text assembler: `.xqasm` source to bytecode |
 
-A third crate, [`xqffi`](https://github.com/QuipNetwork/xquad/-/tree/main/xqffi),
+A third crate, [`xqffi`](https://github.com/QuipNetwork/xquad/tree/main/xqffi),
 is a PyO3 bridge that exposes `xqvm` and `xqasm` to Python. It ships inside
 the Python wheel rather than as a crates.io library.
 
@@ -42,10 +42,10 @@ packages:
 
 | Package | Role |
 |---|---|
-| [`xqcp`](https://github.com/QuipNetwork/xquad/-/tree/main/xqcp) | High-level constraint-programming DSL that compiles to XQVM assembly |
-| [`xqsa`](https://github.com/QuipNetwork/xquad/-/tree/main/xqsa) | Solver adapters for XQMX models: local simulated annealing, D-Wave, and the Quip network |
-| [`xqffi`](https://github.com/QuipNetwork/xquad/-/tree/main/xqffi) | The PyO3 FFI bindings crate above, compiled into the wheel |
-| [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) | Umbrella package re-exporting `xqffi`, `xqcp`, and `xqsa` under one namespace, with an interactive `Program` / `Session` / `RunResult` API |
+| [`xqcp`](https://github.com/QuipNetwork/xquad/tree/main/xqcp) | High-level constraint-programming DSL that compiles to XQVM assembly |
+| [`xqsa`](https://github.com/QuipNetwork/xquad/tree/main/xqsa) | Solver adapters for XQMX models: local simulated annealing, D-Wave, and the Quip network |
+| [`xqffi`](https://github.com/QuipNetwork/xquad/tree/main/xqffi) | The PyO3 FFI bindings crate above, compiled into the wheel |
+| [`xquad`](https://github.com/QuipNetwork/xquad/tree/main/xquad) | Umbrella package re-exporting `xqffi`, `xqcp`, and `xqsa` under one namespace, with an interactive `Program` / `Session` / `RunResult` API |
 
 `spec/xqvm/` defines the VM, and the committed conformance vectors hold
 `xqvm` to it: each vector runs in CI against the outcome the spec
@@ -62,7 +62,7 @@ candidate solutions (`XqmxSample`). A dedicated loop stack drives `RANGE` and
 
 The instruction set comprises 93 instructions, declared once in the
 `opcodes!` table at
-[`xqvm/src/bytecode/types/table.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/bytecode/types/table.rs).
+[`xqvm/src/bytecode/types/table.rs`](https://github.com/QuipNetwork/xquad/blob/main/xqvm/src/bytecode/types/table.rs).
 The `Opcode` enum, the `Instruction` enum, mnemonic strings, and operand
 arity are all derived from that single table.
 
