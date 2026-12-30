@@ -129,7 +129,7 @@ defect() {
     DEFECTS+=("${1}|${2}|${3}")
 }
 
-DEFECT_TRACKER='https://gitlab.com/quip.network/xquad/-/issues'
+DEFECT_TRACKER='https://github.com/QuipNetwork/xquad/-/issues'
 
 die_setup() {
     echo "error: $1" >&2
