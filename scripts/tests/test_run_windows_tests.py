@@ -150,15 +150,15 @@ def test_each_runner_takes_one_windows_run_at_a_time() -> None:
     }
 
 
-def test_only_tags_and_protected_branches_ask_for_the_protected_runner() -> None:
-    """The job takes its label from ci.yml, and a pull request never gets the protected one."""
+def test_only_protected_refs_ask_for_the_protected_runner() -> None:
+    """The job takes its label from ci.yml, and neither a pull request nor an unprotected tag gets the protected one."""
     labels = _windows_job()["runs-on"]
     assert "${{ inputs.runner }}" in labels
     assert not {"windows-protected", "windows-unprotected"} & set(labels)
     call = _windows_call()
     assert call["uses"] == "./.github/workflows/test-windows.yml"
     assert " ".join(call["with"]["runner"].split()) == (
-        "${{ github.event_name != 'pull_request' && (github.ref_type == 'tag' || github.ref_protected) "
+        "${{ github.event_name != 'pull_request' && github.ref_protected "
         "&& 'windows-protected' || 'windows-unprotected' }}"
     )
 

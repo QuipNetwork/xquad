@@ -2,8 +2,8 @@ name: Windows tests
 
 # The Python suite on native Windows. The Windows runners are single,
 # persistent machines, so runs are split between two of them (QUI-2762):
-# `hopper`, labelled `windows-protected`, takes tags and pushes to protected
-# branches; a separate machine labelled `windows-unprotected` takes the rest,
+# `hopper`, labelled `windows-protected`, takes protected branches and
+# protected tags; a separate machine labelled `windows-unprotected` takes the rest,
 # every pull request included. ci.yml picks the label.
 #
 # THE LABEL ONLY ROUTES. GitHub has no counterpart to GitLab's protected

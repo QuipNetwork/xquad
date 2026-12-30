@@ -460,7 +460,7 @@ uv pin from the Makefile and repeats the `test-py` and `test-quip-sign`
 selections, which `scripts/tests/test_run_windows_tests.py` holds to the
 Makefile's.
 
-Tags and pushes to protected branches run on `hopper`, labelled
+Protected branches and protected tags run on `hopper`, labelled
 `windows-protected`; every other run, pull requests included, goes to a
 separate machine labelled `windows-unprotected`. `.github/workflows/ci.yml`
 picks the label and passes it to `test-windows.yml`. The label only routes:
