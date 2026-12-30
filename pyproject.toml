@@ -24,17 +24,17 @@ readme          = "xquad/README.md"
 requires-python = ">=3.13"
 license         = { text = "AGPL-3.0-or-later" }
 dynamic         = [ "version" ]
-dependencies    = [ "dwave-samplers>=1.0", "click>=8.2" ]
-
-[project.scripts]
-xquad = "xquad.cli:main"
-
+# `substrate-interface`, `websocket-client`, `quip-signer` and `certifi` are
+# SolverQuip's chain client and signer. `xqsa.quip` imports them function-local,
+# so `import xqsa` and the `xquad` command do not load substrate-interface up
+# front.
+#
 # `quip-signer` is the hybrid sr25519 + FN-DSA-512 (Falcon-512) signing
-# extension. Linux installs resolve a manylinux wheel; macOS and Windows build
-# it from the sdist with a local Rust toolchain (the same policy as xquad's own
-# native packages). SolverQuip lazy-imports it, so `import xqsa` and every other
-# solver stay healthy without this extra. Pin `>=0.3.0,<0.4`: 0.3.0 is the first
-# release carrying the H4 suite, and the old `>=0.2.2` accepted H3 and H4 alike.
+# extension. It publishes wheels for Linux (manylinux2014 x86_64 and aarch64)
+# and macOS (arm64 and x86_64); Windows builds it from the sdist with a local
+# Rust toolchain, as it builds xquad itself. Pin `>=0.5.0,<0.6`: 0.5.0 is the
+# first release with macOS wheels and a manylinux2014 x86_64 wheel, and it
+# carries the H4 suite unchanged from 0.3.0, the first release that did.
 # The ceiling matters as much as the floor. `quip-signer` is pre-1.0, so a minor
 # bump may carry another suite change, and nothing here would catch it: the
 # envelope self-check in `xqsa.quip.signing.build_signed_extrinsic` verifies
@@ -47,19 +47,27 @@ xquad = "xquad.cli:main"
 # The floor is the first certifi without the emSign ECC Root CA - G3, dropped
 # after eMudhra revoked eight Global TLS intermediates in October 2026.
 # The substrate-interface floor is the first release with `iface.transport`,
-# which the read recovery in `xqsa.quip.metadata` reconnects through. That module
+# which the read recovery in `xqsa.quip.metadata` reconnects through. The
+# ceiling keeps it below 1.9, which moves to scalecodec 1.3: `xqsa.quip.metadata`
+# is written against scalecodec 1.2.x, and nothing has run on 1.3 yet. That module
 # also imports `websocket` directly, so `websocket-client` is listed, at the range
 # substrate-interface itself requires.
-[project.optional-dependencies]
-cuda = [ "cupy-cuda12x>=13.0", "nvidia-cuda-nvrtc-cu12", "nvidia-cuda-runtime-cu12" ]
-dwave = [ "dwave-system>=1.0" ]
-metal = [ "pyobjc-framework-Metal>=11.0; sys_platform == 'darwin'" ]
-quip = [
-    "substrate-interface>=1.8.0,<2",
+dependencies = [
+    "dwave-samplers>=1.0",
+    "click>=8.2",
+    "substrate-interface>=1.8.0,<1.9",
     "websocket-client>=0.57.0,<2",
-    "quip-signer>=0.3.0,<0.4",
+    "quip-signer>=0.5.0,<0.6",
     "certifi>=2026.10.19",
 ]
+
+[project.scripts]
+xquad = "xquad.cli:main"
+
+[project.optional-dependencies]
+cuda  = [ "cupy-cuda12x>=13.0", "nvidia-cuda-nvrtc-cu12", "nvidia-cuda-runtime-cu12" ]
+dwave = [ "dwave-system>=1.0" ]
+metal = [ "pyobjc-framework-Metal>=11.0; sys_platform == 'darwin'" ]
 
 # Mixed layout: the extension builds as `xqffi/xqffi.*.so` beside the package
 # shim and the submodule type stubs in xqffi/. A pure-Rust layout ships only
@@ -118,10 +126,9 @@ strip = true
 # scripts/ensure-xqffi.sh covers a deleted extension.
 #
 # `exclude-newer-package` exempts certifi from any `exclude-newer` cooldown a
-# machine sets in its own uv config, as the macOS Metal runner does. The quip
-# extra's certifi floor is a security fix that can be younger than such a
-# cooldown, and uv resolves every extra of the project, so without this
-# exemption a cooldown fails `uv sync` for any extra.
+# machine sets in its own uv config, as the macOS Metal runner does. The
+# certifi floor in `dependencies` is a security fix that can be younger than
+# such a cooldown, so without this exemption a cooldown fails every `uv sync`.
 [tool.uv]
 config-settings-package = { xquad = { build-args = "--locked --profile dev" } }
 cache-keys = [
@@ -148,8 +155,6 @@ dev = [
     "pytest>=8",
     "pyyaml>=6",
     "ruff>=0.7",
-    # The SolverQuip unit tests decode SCALE without the [quip] extra.
-    "scalecodec>=1.2,<2",
 ]
 
 # ---------------------------------------------------------------------------
@@ -194,6 +199,6 @@ markers = [
     "qpu: live D-Wave QPU tests (require DWAVE_API_TOKEN)",
     "cuda: real NVIDIA CUDA GPU tests (require cupy + a CUDA device)",
     "metal: real Apple Metal GPU tests (require macOS + a Metal device)",
-    "quip: live Quip Network devnet tests (require QUIP_RPC_URL)",
+    "quip: live Quip Network devnet tests (require QUIP_RPC_URL; make test-py deselects them, make test-quip-e2e runs them)",
     "quip_cpu: real quip-cpu-sa binary tests (require XQSA_QUIP_CPU_SA=<path to the binary>)",
 ]

@@ -32,10 +32,7 @@ import os
 import pytest
 from click.testing import CliRunner, Result
 
-pytest.importorskip("substrateinterface", reason="designed: the quip extra is not installed")
-pytest.importorskip("quip_signer", reason="designed: the quip extra is not installed")
-
-from xquad.cli import main  # noqa: E402
+from xquad.cli import main
 
 pytestmark = [
     pytest.mark.quip,

@@ -39,9 +39,8 @@ class TestRegistry:
     def test_quip_registered_and_env_driven(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """'quip' maps to SolverQuip and builds with no seed (env-configured).
 
-        Uses a fake so the dispatch is exercised without the [quip] extra (the
-        substrate-interface client and quip_signer extension the real backend
-        requires).
+        Uses a fake so the dispatch is exercised without a chain (the real
+        backend connects to a node when it is built).
         """
         assert xqsa.SOLVERS["quip"] is xqsa.quip.SolverQuip
         assert "quip" not in solvers._SEEDED  # env-driven, not RNG-seeded

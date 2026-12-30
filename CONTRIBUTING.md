@@ -70,8 +70,8 @@ uv sync --reinstall-package xquad
 
 `uv sync` resolves the base dependencies only, so the optional solver backends
 are absent from a fresh install. Local GPU or QPU work needs the matching
-extra synced on top -- `uv sync --extra cuda`, `--extra metal`, `--extra dwave`
-or `--extra quip`.
+extra synced on top -- `uv sync --extra cuda`, `--extra metal` or
+`--extra dwave`.
 
 ## Dependencies and Lockfiles
 

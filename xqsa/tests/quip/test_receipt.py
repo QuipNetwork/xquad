@@ -285,12 +285,12 @@ class TestChainReaders:
         assert account_bytes("0x" + raw.hex()) == raw
 
     def test_account_bytes_ss58_round_trip(self):
-        ss58 = pytest.importorskip("scalecodec.utils.ss58")
+        from scalecodec.utils import ss58
+
         raw = bytes(range(32))
         assert account_bytes(ss58.ss58_encode(raw, 42)) == raw
 
     def test_account_bytes_junk_text_raises(self):
-        pytest.importorskip("scalecodec.utils.ss58")
         with pytest.raises(ValueError):
             account_bytes("not an account")
 
@@ -661,7 +661,8 @@ class TestJobOrderReceiptReclaim:
     def test_refunds_an_unanswered_final_order(self, monkeypatch, form) -> None:
         spells = {"hex": lambda raw: "0x" + raw.hex(), "bytes": bytes}
         if form == "ss58":
-            ss58_encode = pytest.importorskip("scalecodec.utils.ss58").ss58_encode
+            from scalecodec.utils.ss58 import ss58_encode
+
             spells[form] = lambda raw: ss58_encode(raw, 42)
         receipt, calls = _reclaimable(monkeypatch, spell=spells[form])
         assert receipt.reclaim() == REWARD
@@ -962,7 +963,6 @@ class TestReadOnlyClient:
             solver.reserved(account=self.OTHER)
 
     def test_account_names_the_signer_and_is_refused_read_only(self, monkeypatch) -> None:
-        pytest.importorskip("scalecodec.utils.ss58")
         signing = _make_solver(monkeypatch, iface=_default_iface())
         assert signing.account == chain.ss58_address(signing._iface, signing._signer.account_id)
         with pytest.raises(QuipSigningError, match="this client has no signer"):
@@ -1026,14 +1026,13 @@ class TestSummary:
         assert (summary["leader"] is None) == (front is None)
 
     def test_leader_matches_the_box(self, monkeypatch) -> None:
-        pytest.importorskip("scalecodec.utils.ss58")
         receipt = _display_for(monkeypatch, answers=[_answer(SOLVER, -1500, 9)], front=LEADING)
         assert f"Leader      {receipt.summary()['leader']}" in str(receipt)
 
 
 class TestJobOrderReceiptDisplay:
     def test_awaiting_claim_box(self, monkeypatch) -> None:
-        pytest.importorskip("scalecodec.utils.ss58")  # the addresses below are SS58 of 0x11.. and 0xcd...
+        # The addresses below are SS58 of 0x11.. and 0xcd...
         receipt = _display_for(monkeypatch, answers=[_answer(SOLVER, -1500, 9)], front=LEADING)
         text = str(receipt)
         assert text == "\n".join(

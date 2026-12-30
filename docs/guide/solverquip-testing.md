@@ -30,21 +30,21 @@ lists `make test-quip` as an Optional Check for any change to SolverQuip.
 
 ## The make targets
 
-The three quip targets live in the [`Makefile`](../Makefile):
+The quip targets live in the [`Makefile`](../Makefile):
 
 | Target | Runs | Needs a chain? |
 | --- | --- | --- |
-| `make test-quip-sign` | signing tests ([`test_signing.py`](../xqsa/tests/quip/test_signing.py)) -- pure-Python SCALE / keystore / extrinsic | no |
+| `make test-py` | the whole Python suite, including the signing tests ([`test_signing.py`](../xqsa/tests/quip/test_signing.py)) -- pure-Python SCALE / keystore / extrinsic | no |
 | `make test-quip-e2e` | live suite ([`test_live.py`](../xqsa/tests/quip/test_live.py)) against a chain | yes |
-| `make test-quip` | both of the above (the MR-template Optional Check) | yes (for the e2e leaf) |
+| `make test-quip` | the signing tests, then the live suite (the MR-template Optional Check) | yes (for the e2e leaf) |
 
-`make test-quip-sign` is also what the CI `test:quip` job runs; it needs no
-chain and always executes. `make test-quip-e2e` hard-errors when `QUIP_RPC_URL`
-is unset (rather than reporting a hollow all-skipped pass), so the aggregate
-`make test-quip` requires the devnet env vars below for its e2e leaf. All three
-install the `[quip]` extra themselves: `uv sync --extra quip`, which also
-rebuilds `xqffi` when its Rust sources changed, then pytest through
-`uv run --no-sync`.
+The signing tests carry no marker, so `make test-py` and the CI `test:python`
+job run them; they need no chain. The live suite carries the `quip` marker,
+which `make test-py` deselects. `make test-quip-e2e` hard-errors when
+`QUIP_RPC_URL` is unset (rather than reporting a hollow all-skipped pass), so
+the aggregate `make test-quip` requires the devnet env vars below for its e2e
+leaf. Both run `uv sync`, which also rebuilds `xqffi` when its Rust sources
+changed, then pytest through `uv run --no-sync`.
 
 ### Environment variables
 
@@ -169,16 +169,9 @@ send funds this way, so read the marker as a convention, not proof.
 
 ## Common prerequisites
 
-- `uv sync --extra quip` in this repo (installs `substrate-interface` + the
-  `quip-signer` extension). The make targets do it for you. `uv run` keeps the
-  extra, but a plain `uv sync`, including the one in `make deps-py`,
-  `make test-py` and `make repl`, removes it again; re-run
-  `uv sync --extra quip` after any of them, or `SolverQuip` fails with
-  `substrate-interface is not installed`.
-- **Apple Silicon:** `quip-signer` 0.3.0 publishes no macOS wheel, so the first
-  sync after the pin moved builds it from the sdist and needs a local Rust
-  toolchain. Expect minutes, not seconds. Slow here is expected; a failure is
-  not, and almost always means no `cargo` on `PATH`.
+- `uv sync` in this repo (`make deps-py`). The base install carries
+  `substrate-interface` and the `quip-signer` extension, which has wheels for
+  Linux and macOS; the make targets sync for you.
 - A hybrid keystore (sr25519 + FN-DSA-512). The funded test fixture generates
   one on demand; for a manual solve, `load_or_generate_keystore(path)` creates a
   `0600` seed file. A keystore written under the old H3 suite is worthless: the
@@ -201,7 +194,7 @@ stack selects images by `CHANNEL` instead, defaulting to `beta`; `stable` and
 `beta` both run aglais and differ only in how far ahead of the release line
 they sit. A `QUIP_*_TAG` pinned in `.env` passes through either path untouched.
 
-Sibling repos under `~/code/gitlab.com/quip.network/`:
+Sibling repos under `~/code/github.com/QuipNetwork/`:
 
 - `nodes.quip.network` -- DevNet orchestration (compose, Makefile, coordinator
   invocation); this is where you run `make localdev`.
@@ -346,10 +339,10 @@ what the signing layer speaks.
   `xqsa/quip/networks.py` is the source of truth, healthy as of 2026-09-15
   (`/health` returns `{"status":"ok"}`; the bare root returns 404, which is not a
   fault). Set `QUIP_FAUCET_URL` to it and the funded tier runs. The faucet
-  [gates requests two ways](https://gitlab.com/quip.network/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/README.md?plain=1#L54-62). A `429` with
+  [gates requests two ways](https://github.com/QuipNetwork/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/README.md?plain=1#L54-62). A `429` with
   `retry_after_seconds` is the per-destination rate limit, a window of
   about 5s. A `429` without `retry_after_seconds` is a
-  [duplicate request still in flight](https://gitlab.com/quip.network/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/src/handlers.rs#L87-90) for the
+  [duplicate request still in flight](https://github.com/QuipNetwork/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/src/handlers.rs#L87-90) for the
   same destination. Both are retryable, and `fund_from_faucet` retries
   a `429` once, waiting 5s when no `retry_after_seconds` is given; a
   `429` asking for more than 30 s raises `QuipFaucetError` instead of

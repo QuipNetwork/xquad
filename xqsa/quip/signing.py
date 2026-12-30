@@ -40,13 +40,13 @@ applies it before calling ``sign``.
 
 The extrinsic layout is adapted from ``quip.network/faucet`` and the
 ``quip-protocol`` miner's ``shared/substrate_client.py``; it carries the H4
-suite (sr25519 + FN-DSA-512) as published by ``quip-signer`` 0.3.x, and is
-validated by ``test_signing.py`` plus live submission. The signed-extension
-order is read from the node's runtime metadata at every signing, and
-:func:`check_runtime` holds the envelope and each extension's encoding to the
-chain's types, so a runtime this client cannot sign for fails as
-:class:`~xqsa.quip.errors.QuipMetadataError` rather than as a rejected
-signature.
+suite (sr25519 + FN-DSA-512) as published by ``quip-signer`` 0.3.0 and later
+(unchanged through 0.5.x), and is validated by ``test_signing.py`` plus live
+submission. The signed-extension order is read from the node's runtime
+metadata at every signing, and :func:`check_runtime` holds the envelope and
+each extension's encoding to the chain's types, so a runtime this client
+cannot sign for fails as :class:`~xqsa.quip.errors.QuipMetadataError` rather
+than as a rejected signature.
 """
 
 from __future__ import annotations
@@ -682,7 +682,7 @@ def _is_request_exception(exc: BaseException) -> bool:
     """
     try:
         from substrateinterface.exceptions import SubstrateRequestException
-    except Exception:  # noqa: BLE001 -- extra not installed / stubbed in tests.
+    except Exception:  # noqa: BLE001 -- stubbed out in tests.
         return False
     return isinstance(exc, SubstrateRequestException)
 

@@ -12,17 +12,13 @@ order surface; this page is the walkthrough.
 ## Install
 
 ```sh
-pip install "xquad[quip]"
+pip install xquad
 ```
 
-The extra pulls in the chain client and `quip-signer`, the native
-extension that signs extrinsics. `quip-signer` ships a prebuilt wheel on
-Linux and builds from source with a local Rust toolchain on macOS and
-Windows.
-
-There are no Windows wheels. Native Windows is tested in CI and installs
-from the source distribution, which builds the Rust extensions with a
-local Rust toolchain; WSL2, which takes the Linux wheels, is recommended.
+The base install carries the chain client and `quip-signer`, the native
+extension that signs extrinsics. [Platforms](../start/#platforms) lists
+where both install from prebuilt wheels and what native Windows needs to
+build them from source.
 
 ## Set Up an Account
 
@@ -218,7 +214,7 @@ As of 2026-10-15, at `specVersion 119`, a job costs 1 AGLS in reward
 plus about 0.0020 AGLS in fee: about 1.0020 AGLS in total. The reward is
 the chain's `MinReward`, a runtime constant. It is charged to gate
 submissions and maps to no measured compute: the runtime declares
-[`type VM = NoOpVm`](https://gitlab.com/quip.network/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L650),
+[`type VM = NoOpVm`](https://github.com/QuipNetwork/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L650),
 so the chain meters none of the solver's work. The fee is metered,
 burned, and does not rise with congestion. AGLS on `aglais` comes free
 from the faucet. Both figures move when the runtime is upgraded, so read

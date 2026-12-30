@@ -17,11 +17,10 @@ uv add xquad
 ```
 
 For the `xquad` command alone, outside any project, install it as a
-`uv` tool, with the `quip` extra for the `xquad quip` commands:
+`uv` tool:
 
 ```sh
-uv tool install xquad            # the xquad command
-uv tool install 'xquad[quip]'    # with the xquad quip commands
+uv tool install xquad
 ```
 
 On macOS, a user install (`pip install --user`, or pip falling back to
@@ -48,7 +47,7 @@ the new command on `PATH`.
 | Group | Description |
 |-------|-------------|
 | [`xquad vm`](vm/) | Assemble, disassemble, run and check XQVM programs. |
-| [`xquad quip`](quip/) | Accounts and job orders on a Quip network. Needs the `quip` extra. |
+| [`xquad quip`](quip/) | Accounts and job orders on a Quip network. |
 
 ```sh
 xquad --help

@@ -216,9 +216,6 @@ class SolverQuip(Solver):
     check OCSP.
 
     Raises:
-        ImportError: if the ``[quip]`` extra is not installed
-            (``pip install xquad[quip]`` -- provides ``substrate-interface`` and
-            the ``quip_signer`` signing extension).
         ValueError: if no RPC URL is configured, ``read_only=True`` comes with
             ``seed=`` or ``keystore=``, ``ssl_context`` comes with an
             ``https://`` RPC URL, or ``access``, ``resolution``
@@ -273,19 +270,6 @@ class SolverQuip(Solver):
         ssl_context: ssl.SSLContext | None = None,
         _network: str | None = None,
     ) -> None:
-        # Two distinct guards, one per piece of the [quip] extra: client + signer.
-        try:
-            import substrateinterface  # noqa: F401 -- presence check; the client is built by quip_metadata.connect.
-        except ImportError as exc:
-            raise ImportError(
-                "substrate-interface is not installed. Install xquad with: pip install xquad[quip]"
-            ) from exc
-        try:
-            import quip_signer  # noqa: F401 -- presence check; used via xqsa.quip.signing.
-        except ImportError as exc:
-            raise ImportError(
-                "the quip_signer signing extension is not installed. Install it with: pip install xquad[quip]"
-            ) from exc
         from xqsa.quip import signing as quip_signing
 
         if read_only and (seed is not None or keystore is not None):

@@ -29,18 +29,16 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner, Result
 
-pytest.importorskip("scalecodec.utils.ss58")  # accounts print as SS58.
-
-from xqsa.quip import (  # noqa: E402
+from xqsa.quip import (
     JobOrderReceipt,
     QuipConnectionError,
     QuipReclaimRefusedError,
     create_account,
     use_account,
 )
-from xqsa.tests.quip.test_client import UNIT, _chain_iface, _clear_quip_env, _install  # noqa: E402
-from xqsa.tests.quip.test_receipt import LEADING, SOLVER, _receipt_order  # noqa: E402
-from xquad.cli import main  # noqa: E402
+from xqsa.tests.quip.test_client import UNIT, _chain_iface, _clear_quip_env, _install
+from xqsa.tests.quip.test_receipt import LEADING, SOLVER, _receipt_order
+from xquad.cli import main
 
 # `xquad.cli.quip` names the click group the package re-exports, so reach the module itself.
 quip_cli = importlib.import_module("xquad.cli.quip")

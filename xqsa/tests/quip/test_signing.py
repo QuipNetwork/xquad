@@ -23,9 +23,6 @@ SignedPayload composition (including the >256-byte blake2_256 rule), the v4
 wire splice, the signed-extension extras order, and the pre-submit
 ``verify_envelope`` self-check. The crypto itself belongs to ``quip_signer``
 (its own parity vectors), so it is not re-tested here.
-
-The ``quip_signer`` extension ships in the ``[quip]`` extra, so the whole
-module is marked ``quip`` and skipped when the binding is unimportable.
 """
 
 from __future__ import annotations
@@ -38,11 +35,7 @@ import stat
 from types import SimpleNamespace
 
 import pytest
-
-quip_signer = pytest.importorskip(
-    "quip_signer",
-    reason="quip_signer extension not installed (run `uv sync --extra quip`)",
-)
+import quip_signer
 
 from xqsa.quip import signing as quip_signing
 from xqsa.quip.signing import (
@@ -68,8 +61,6 @@ from xqsa.quip.signing import (
 
 from .conftest import set_home
 from .test_client import FAKE_EXTENSIONS, FakeRuntimeConfig, FakeRuntimeMetadata
-
-pytestmark = pytest.mark.quip
 
 # A fixed seed keeps the derived account id / envelope deterministic per run.
 SEED = bytes(range(32))

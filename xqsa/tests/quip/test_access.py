@@ -30,16 +30,11 @@ BOB = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
 BOB_HEX = "0x8eaf04151687736326c9fea17e25fc5287613693c912909cb226aa4794f26a48"
 
 
-def needs_scalecodec():
-    pytest.importorskip("scalecodec", reason="SS58 needs the [quip] extra")
-
-
 def test_accounts_kept_as_hex():
     assert AccessAllow(accounts=[ALICE_HEX, bytes.fromhex(BOB_HEX[2:])]).accounts == (ALICE_HEX, BOB_HEX)
 
 
 def test_ss58_account():
-    needs_scalecodec()
     assert AccessAllow(accounts=[ALICE]).accounts == (ALICE_HEX,)
 
 
@@ -50,14 +45,11 @@ def test_deduplicates_keeping_order():
 
 
 def test_deduplicates_across_forms():
-    needs_scalecodec()
     assert AccessAllow(accounts=[ALICE, ALICE_HEX]).accounts == (ALICE_HEX,)
 
 
 @pytest.mark.parametrize("account", ["0x1234", "0xzz", "not-an-address", None, 7, 32, [0] * 32])
 def test_bad_account(account):
-    if account == "not-an-address":
-        needs_scalecodec()
     with pytest.raises(ValueError, match="AccessAllow: .* (is not an SS58|bytes, an account is 32)"):
         AccessAllow(accounts=[account])
 
@@ -121,7 +113,6 @@ def test_from_chain(chain, rule):
 
 
 def test_from_chain_ss58_as_read_back():
-    needs_scalecodec()
     decoded = {"Bid": {"miners": [ALICE, BOB], "miner_types": ["Cpu"]}}
     assert from_chain(decoded) == AccessAllow(accounts=[ALICE_HEX, BOB_HEX], types=["Cpu"])
 
@@ -139,7 +130,6 @@ def test_from_chain_refuses_unknown(value):
 
 
 def test_text():
-    needs_scalecodec()
     assert str(AccessOpen()) == "open"
     assert str(AccessAllow(accounts=[ALICE, BOB], types=["QpuDwave"])) == (
         "allowlist (accounts 5Grw..utQY, 5FHn..94ty; types QpuDwave)"

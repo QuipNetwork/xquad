@@ -7,7 +7,7 @@ not control, running an algorithm it does not choose -- to solve it,
 and decodes whatever comes back as an XQMX sample.
 
 This page is derived from
-[`xqsa/quip/`](https://gitlab.com/quip.network/xquad/-/tree/main/xqsa/quip),
+[`xqsa/quip/`](https://github.com/QuipNetwork/xquad/-/tree/main/xqsa/quip),
 `spec/xqsa/SOLVERS.md`, and an internal contributor testing guide. The
 mechanism it describes has been exercised end to end against `aglais`,
 the public Quip test network. [Your First Quip Job](quip-first-job.md)
@@ -16,26 +16,22 @@ cannot promise.
 
 ## Installation and Configuration
 
-Requires the `[quip]` extra:
+`SolverQuip` ships in the base install:
 
 ```sh
-pip install "xquad[quip]"
+pip install xquad
 ```
 
-The extra brings in `substrate-interface` (the chain RPC client),
+The base install brings in `substrate-interface` (the chain RPC client),
 `websocket-client` (its transport), `certifi` (the CA
 bundle `wss://` falls back to on a macOS Python with none), and
 `quip-signer`, a
 native extension providing the chain's hybrid signature scheme
 (sr25519 plus FN-DSA-512), which `substrate-interface` alone cannot
-produce. `quip-signer` resolves a prebuilt wheel on Linux and builds
-from source with a local Rust toolchain on macOS and Windows. There
-are no Windows wheels: native Windows is tested in CI and installs from
-the source distribution, which builds the Rust extensions with a local
-Rust toolchain; WSL2, which takes the Linux wheels, is recommended. Both
-guards are lazy: `import xqsa` and every other solver in this chapter
-work without the extra installed; only constructing `SolverQuip` needs
-it.
+produce. [Platforms](../start/#platforms) lists the platforms with a
+prebuilt `quip-signer` wheel and what a source build needs elsewhere.
+They are imported lazily: `import xqsa` and every other solver in this
+chapter do not load them; constructing `SolverQuip` does.
 
 Both the chain RPC connection over `wss://` and the faucet request
 verify the certificate chain, host name and validity dates, and by
@@ -388,14 +384,14 @@ otherwise start proposing jobs and spending funds.
 ## Coefficient Encoding
 
 The normative rules for this section are
-[Coefficient encoding and allowed values](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqsa/SOLVERS.md#coefficient-encoding-and-allowed-values)
+[Coefficient encoding and allowed values](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqsa/SOLVERS.md#coefficient-encoding-and-allowed-values)
 -- the same URL `EncodingError`, the rounding warning, and the
 allowed-value warning below all carry.
 
 XQMX coefficients are natural-scale integers. The pallet stores
 couplings and fields as milli-scale `i32` values, read back on-chain as
 `value / 1000`. Confirmed directly from
-[`xqsa/quip/codec.py`](https://gitlab.com/quip.network/xquad/-/blob/main/xqsa/quip/codec.py):
+[`xqsa/quip/codec.py`](https://github.com/QuipNetwork/xquad/-/blob/main/xqsa/quip/codec.py):
 
 ```python
 from xqsa.quip.codec import MILLI_SCALE, MAX_NATURAL_COEFFICIENT
@@ -526,15 +522,15 @@ What each part of the price measures:
 - **The fee is metered.** It comes from benchmarked weights plus the
   encoded length, so it grows with the model's nodes and edges. It is
   small next to the reward. Fees are
-  [burned, not paid to the block author](https://gitlab.com/quip.network/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L348), and do not respond
+  [burned, not paid to the block author](https://github.com/QuipNetwork/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L348), and do not respond
   to congestion: the runtime's
-  [fee multiplier is constant](https://gitlab.com/quip.network/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L343-352).
+  [fee multiplier is constant](https://github.com/QuipNetwork/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L343-352).
 - **The reward is arbitrary.** `MinReward` is a round
-  [runtime constant](https://gitlab.com/quip.network/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L558) that gates submissions. Nothing derives
+  [runtime constant](https://github.com/QuipNetwork/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L558) that gates submissions. Nothing derives
   it from the cost of solving, yet it is nearly all of what a job
   costs.
 - **Solver compute is not metered.** The runtime declares
-  [`type VM = NoOpVm`](https://gitlab.com/quip.network/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L650), so nothing on-chain executes or
+  [`type VM = NoOpVm`](https://github.com/QuipNetwork/quip-validator/-/blob/161667b2ed7e375390ada523a459258f0f576f78/runtime/src/configs/mod.rs#L650), so nothing on-chain executes or
   measures the miner's work, and that work never enters the price.
 - **The token is subsidised.** On `aglais`, AGLS comes free from the
   faucet and has no external price. `autofund` draws from the faucet for

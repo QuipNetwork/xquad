@@ -185,7 +185,6 @@ def create_account(
             ``.quip`` is not a usable project directory.
         QuipSigningError: if the keystore exists and ``overwrite`` is False,
             or ``seed`` is not 32 bytes.
-        ImportError: if the ``[quip]`` extra is not installed.
     """
     from xqsa.quip import signing
 

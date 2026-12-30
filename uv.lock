@@ -1340,12 +1340,14 @@ wheels = [
 
 [[package]]
 name = "quip-signer"
-version = "0.3.0"
+version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/60/29/05936bf404b00af7eecfae3a2ff3b344705fa9aa8a10d4623b379c1c15ac/quip_signer-0.3.0.tar.gz", hash = "sha256:32fbaf97deb71a1f4c577d15a62944d2a8f653d4aa8a0d1c8503c3a5325aba4e", size = 34876, upload-time = "2026-09-08T21:02:23.033Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/48/4234454f67c617a22df18da6ff2eab07821fe2e7118257aeaf52222b304d/quip_signer-0.5.1.tar.gz", hash = "sha256:a2fb9e855b951c08f07550399bf12b5c7df837d9d23c8319401cf9bbbef08960", size = 34858, upload-time = "2026-11-16T23:56:05.404Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5d/01/5c761f98132681c1cabc643a7e8d61b4c0ee8b6134f278a46705f4ac918b/quip_signer-0.3.0-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:9a1ba61cc317b6427b8b2d82095107d1142b48f9cb754833199f9dcbf3bc22ba", size = 380922, upload-time = "2026-09-08T21:02:20.804Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/7b/5ae2b942547f8df96fe4881b4ee939fc4bea907ad83761fae44e3f0486c6/quip_signer-0.3.0-cp39-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:7b6a93ee2d1a9fa886a527ae51c206243476fe5a680fcb68c906320f25a32aff", size = 435574, upload-time = "2026-09-08T21:02:21.918Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/77/00c9151a4b03249e79dc0640c83344aa5d2d662d2cfe62df1d1e06424305/quip_signer-0.5.1-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:b43946fa7dca7a9d834aa330aea13a220a3cfdb1660983de5bf65f974fd2864e", size = 405769, upload-time = "2026-11-16T23:56:00.269Z" },
+    { url = "https://files.pythonhosted.org/packages/59/41/94ef5dc11dab63a3facc3bd5d7df25db289fb90939ab7c7fb6c4bffe0b08/quip_signer-0.5.1-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:0668566a967f978e555ada338de5485530ac9618b1a825da24d99bd4d922473c", size = 344152, upload-time = "2026-11-16T23:56:01.56Z" },
+    { url = "https://files.pythonhosted.org/packages/af/d9/2ce00677e0db53e1abe2923eada67328fe8b3d0227993297d2ceea649ec0/quip_signer-0.5.1-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4c4b7793c6e21e74a9e42113488fab5784aba8e14857f88f19c0359362ff4bfb", size = 381305, upload-time = "2026-11-16T23:56:03.033Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/68/87ccaef9b5836998dbf3b59c20786a6ed0d4debded74da5232fa73102ac4/quip_signer-0.5.1-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:00c917d6692d710c49ab3f0ea4c554c2005155d9721abcb74a40187eef62a56d", size = 446320, upload-time = "2026-11-16T23:56:04.285Z" },
 ]
 
 [[package]]
@@ -1605,8 +1607,12 @@ wheels = [
 name = "xquad"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "click" },
     { name = "dwave-samplers" },
+    { name = "quip-signer" },
+    { name = "substrate-interface" },
+    { name = "websocket-client" },
 ]
 
 [package.optional-dependencies]
@@ -1621,12 +1627,6 @@ dwave = [
 metal = [
     { name = "pyobjc-framework-metal", marker = "sys_platform == 'darwin'" },
 ]
-quip = [
-    { name = "certifi" },
-    { name = "quip-signer" },
-    { name = "substrate-interface" },
-    { name = "websocket-client" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -1634,12 +1634,11 @@ dev = [
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },
-    { name = "scalecodec" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "certifi", marker = "extra == 'quip'", specifier = ">=2026.10.19" },
+    { name = "certifi", specifier = ">=2026.10.19" },
     { name = "click", specifier = ">=8.2" },
     { name = "cupy-cuda12x", marker = "extra == 'cuda'", specifier = ">=13.0" },
     { name = "dwave-samplers", specifier = ">=1.0" },
@@ -1647,11 +1646,11 @@ requires-dist = [
     { name = "nvidia-cuda-nvrtc-cu12", marker = "extra == 'cuda'" },
     { name = "nvidia-cuda-runtime-cu12", marker = "extra == 'cuda'" },
     { name = "pyobjc-framework-metal", marker = "sys_platform == 'darwin' and extra == 'metal'", specifier = ">=11.0" },
-    { name = "quip-signer", marker = "extra == 'quip'", specifier = ">=0.3.0,<0.4" },
-    { name = "substrate-interface", marker = "extra == 'quip'", specifier = ">=1.8.0,<2" },
-    { name = "websocket-client", marker = "extra == 'quip'", specifier = ">=0.57.0,<2" },
+    { name = "quip-signer", specifier = ">=0.5.0,<0.6" },
+    { name = "substrate-interface", specifier = ">=1.8.0,<1.9" },
+    { name = "websocket-client", specifier = ">=0.57.0,<2" },
 ]
-provides-extras = ["cuda", "dwave", "metal", "quip"]
+provides-extras = ["cuda", "dwave", "metal"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1659,7 +1658,6 @@ dev = [
     { name = "pytest", specifier = ">=8" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.7" },
-    { name = "scalecodec", specifier = ">=1.2,<2" },
 ]
 
 [[package]]

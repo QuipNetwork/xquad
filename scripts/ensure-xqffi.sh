@@ -21,7 +21,7 @@
 # reinstall repeats them, so an extra the sync installed stays installed.
 #
 # Usage:
-#   uv sync --extra quip && scripts/ensure-xqffi.sh --extra quip
+#   uv sync --extra dwave && scripts/ensure-xqffi.sh --extra dwave
 #
 # Exit codes: 0 when the extension is present or the reinstall restored
 # it; uv's own status when the reinstall fails; 1 when the reinstall

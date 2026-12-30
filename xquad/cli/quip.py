@@ -38,7 +38,6 @@ from typing import Any
 
 import click
 
-_EXTRA_HINT = "`xquad quip` needs the Quip extra: `pip install 'xquad[quip]'`"
 # The resolution steps `xquad quip` can put in effect, numbered as `account list` shows them.
 _ROWS = (
     ("QUIP_SIGNER_SEED", "QUIP_SIGNER_SEED"),
@@ -79,12 +78,6 @@ def quip(ctx: click.Context, network: str | None, url: str | None, keystore: str
     QUIP_SIGNER_SEED, `account show` and `orders` still build a signer to
     learn the account.
     """
-    try:
-        import quip_signer  # noqa: F401 -- presence check for the extra.
-        import substrateinterface  # noqa: F401 -- presence check for the extra.
-    except ImportError:
-        click.echo(_EXTRA_HINT, err=True)
-        ctx.exit(1)
     if network and url:
         raise click.UsageError("pass --network or --url, not both")
     ctx.obj = _Options(network=network, url=url, keystore=keystore, json=as_json)

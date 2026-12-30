@@ -24,7 +24,7 @@ env vars at its RPC + faucet:
 
     QUIP_RPC_URL=ws://localhost:20049/rpc \\
     QUIP_FAUCET_URL=http://localhost:20049/api/faucet \\
-        uv run --extra quip pytest xqsa/tests/quip/test_live.py -m quip -v
+        uv run pytest xqsa/tests/quip/test_live.py -m quip -v
 
 Three kinds of order:
 
@@ -56,15 +56,6 @@ import warnings
 from collections.abc import Iterator
 
 import pytest
-
-pytest.importorskip(
-    "substrateinterface",
-    reason="designed: substrate-interface not installed (run `uv sync --extra quip`)",
-)
-pytest.importorskip(
-    "quip_signer",
-    reason="designed: quip_signer extension not installed (run `uv sync --extra quip`)",
-)
 
 from xqffi.vm import XqmxModel, XqmxSample
 from xqsa import SolverResult

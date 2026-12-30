@@ -44,7 +44,7 @@ from _scriptio import SetupError, format_setup_error, load_yaml, require_key, re
 REPO_ROOT = Path(__file__).resolve().parent.parent
 YAML_PATH = REPO_ROOT / "xqvm" / "opcodes.yaml"
 BOOK_DOC_PATH = REPO_ROOT / "docs" / "book" / "src" / "xqvm" / "opcodes.md"
-GITLAB_BLOB_URL = "https://gitlab.com/quip.network/xquad/-/blob/main"
+GITLAB_BLOB_URL = "https://github.com/QuipNetwork/xquad/-/blob/main"
 
 # Section ordering and display titles. Matches the spec/xqvm/SPEC.md
 # section layout so the generated doc scans in the same order a reader

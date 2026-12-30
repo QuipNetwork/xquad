@@ -27,8 +27,6 @@ import pytest
 
 @pytest.mark.parametrize("name", ["codec", "signing", "metadata", "faucet", "networks"])
 def test_shim_warns_and_aliases_new_module(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    if name == "signing":
-        pytest.importorskip("quip_signer", reason="quip_signer extension not installed")
     new = importlib.import_module(f"xqsa.quip.{name}")
     monkeypatch.delitem(sys.modules, f"xqsa.quip_{name}", raising=False)
     with pytest.warns(DeprecationWarning, match=f"xqsa.quip_{name}"):

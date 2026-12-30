@@ -47,8 +47,8 @@ def _hints() -> dict[str, list[str]]:
 
 
 def test_hints_are_found() -> None:
-    # Guards the scan itself: the solver modules carry hints for all four extras.
-    assert {"cuda", "dwave", "metal", "quip"} <= set(_hints())
+    # Guards the scan itself: the solver modules carry hints for all three extras.
+    assert {"cuda", "dwave", "metal"} <= set(_hints())
 
 
 def test_every_hint_names_a_declared_extra() -> None:

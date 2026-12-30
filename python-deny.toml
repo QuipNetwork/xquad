@@ -30,10 +30,10 @@ ignore = [
     # the user.
     { id = "PYSEC-2026-2447", package = "diskcache", reason = "fix (5.6.4) is inside the 7-day dependency gate until 2026-12-22; dwave extra only, cache lives in the user's own directory" },
     # ecdsa: Minerva timing attack on P-256 signing. Upstream declines to
-    # fix it. Reached through substrate-interface (the `quip` extra), which
-    # uses ecdsa for Ethereum-style keys; xquad signs with sr25519 and
-    # Falcon through quip-signer and never creates an ecdsa key.
-    { id = "PYSEC-2026-1325", package = "ecdsa", reason = "upstream will not fix; quip extra signs with quip-signer, never ecdsa" },
+    # fix it. Reached through substrate-interface, SolverQuip's chain
+    # client, which uses ecdsa for Ethereum-style keys; xquad signs with
+    # sr25519 and Falcon through quip-signer and never creates an ecdsa key.
+    { id = "PYSEC-2026-1325", package = "ecdsa", reason = "upstream will not fix; SolverQuip signs with quip-signer, never ecdsa" },
 ]
 
 [licenses]
@@ -146,7 +146,7 @@ exceptions = [
     # Classpath exception only adds permissions.
     { package = "smoldot-light", allow = [
         "GPL-3.0-or-later WITH Classpath-exception-2.0",
-    ], reason = "statically linked crate; AGPL-compatible, quip extra only, not redistributed by xquad" },
+    ], reason = "statically linked crate; AGPL-compatible, reached through substrate-interface, not redistributed by xquad" },
     # The CUDA runtime libraries behind the `cuda` extra. Users install
     # them themselves under NVIDIA's terms; xquad's wheel names them as
     # dependencies of an optional extra and redistributes nothing of them.

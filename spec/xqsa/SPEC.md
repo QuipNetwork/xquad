@@ -47,7 +47,7 @@ XQSA uses a class-based plugin model:
 - A new backend drops in as a new implementation behind an existing solver class, or as a new `Solver` subclass that picks one
 - The contract is minimal: validate the model, sample it, return the result with the authoritative energy and `{seed, reads, params}` metadata
 
-The base package ships `SolverCPU`. `SolverGPU` (CUDA or Metal) and `SolverDWave` need the `[cuda]`, `[metal]` or `[dwave]` extra, and `SolverQuip` the `[quip]` extra. See [SOLVERS.md](SOLVERS.md) for the registry.
+The base package ships `SolverCPU` and `SolverQuip`. `SolverGPU` (CUDA or Metal) and `SolverDWave` need the `[cuda]`, `[metal]` or `[dwave]` extra. See [SOLVERS.md](SOLVERS.md) for the registry.
 
 ## Package Structure
 

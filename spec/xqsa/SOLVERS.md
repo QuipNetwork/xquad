@@ -102,7 +102,7 @@ Solvers that do not run the optimization locally at all: they submit the model t
 - **Block-height finality.** Status flips `Opened -> Expired` at the order's effective expiry, or a few blocks later when many orders expire at once, and `-> Closed` only on a claim or reclaim, so the adapter never waits for `OrderClosed`. It computes finality itself from block height: `effective_expiry = min(created_at + deadline_blocks, first_solution_at + block_wait)`, final once the head reaches it. `solve()` and `JobOrder.wait()` poll to finality. A submitted order has a `JobOrderReceipt`, which any session rebuilds from the order id with `SolverQuip.get_receipt(order_id)`; it reads the order's status, solvers, raw vectors and settlement, and reclaims it, and it replaces the deprecated `query(order_id, model)` and `status(order_id)`. It needs no model, so decoding answers onto one still takes the in-session `JobOrder` (`best()`, `solutions()`) or, from another session, the deprecated `query()`.
 - **Settled sends.** Every `propose_job` is signed mortal, valid for `inclusion_window_blocks` (client setting, 64 to 2048, rounded up to a power of two; `DEFAULT_INCLUSION_WINDOW_BLOCKS` is 64) from the finalized head it was signed at, and re-signed when the nonce moved or half that window has passed. `JobOrder.submit()` reads the outcome from finalized state only: `submitted` with the order id, or `failed` with the `System.ExtrinsicFailed` error from the finalized block's events, so it returns once the inclusion block is finalized. While the proposal may land it resends the same bytes and reconnects; a proposal proven never on chain leaves a draft. One that cannot be settled by the window's end, or whose block or events cannot be decoded, or whose reconnect reaches another genesis or unreadable metadata, leaves the order `sending` and raises `QuipSubmitIncompleteError`; `submit()` on a `sending` order resumes settling and never places a second order. Settling needs an archive node. `unconfirmed` and `QuipUnconfirmedError` are deprecated and no longer produced.
 - **Auto-reclaim.** `propose_job` reserves the full reward. Only `solve()` and the deprecated `query()` reclaim on their own: if an order finalizes with no solutions, they submit `reclaim_order` (unreserving the reward) before raising `QuipJobFailedError`, whose message carries the outcome: reclaimed, refused with the reason, or possibly still reserved with the call to retry. `JobOrder.wait()`, `JobOrder.best()` and a receipt's `wait()` never reclaim. `reclaim()` on a `JobOrder` or `JobOrderReceipt` reclaims explicitly, refusing with `QuipReclaimRefusedError` before signing when the order was proposed by another account, is already closed, is still open, or was answered.
-- **Native signing extension.** `quip_signer` (hybrid sr25519 + FN-DSA-512) installs via the `[quip]` extra alongside `substrate-interface`. Linux resolves a manylinux wheel; macOS and Windows build it from the sdist with a local Rust toolchain, matching xquad's own native-package policy. `import xqsa` and every other solver stay healthy without the extra; only constructing `SolverQuip` triggers the guards.
+- **Native signing extension.** `quip_signer` (hybrid sr25519 + FN-DSA-512) ships in the base install alongside `substrate-interface`. Linux and macOS resolve a wheel; Windows builds it from the sdist with a local Rust toolchain, as it builds xquad itself. Both are imported lazily: `import xqsa` and every other solver do not load them; constructing `SolverQuip` does.
 - **Runtime 119.** Runtime 119 renames the order's energy-ceiling field from `min_energy_milli` to `max_energy_milli`. The adapter sends the ceiling as `max_energy_milli` only, so it needs runtime 119 or later: on an older runtime the struct encoder refuses the proposal. xquad 0.4.2 and earlier cannot propose on 119. `ResolutionTopNWeighted` needs 119, because older runtimes weight the split by absolute energy rather than rank; the adapter reads `specVersion` once at connect and refuses the rule before signing on an older runtime. Runtime 119 starts a network afresh rather than upgrading it in place, so orders placed before it do not carry over.
 - **Runtime upgrades.** On Quip's public network (aglais) and on the local DevNet, pallet metadata, the signed-extension layout, the hybrid signature suite, and economic parameters can all change between runtime releases. Re-validate after an upgrade rather than assuming a recorded coordinate still holds.
 
@@ -110,7 +110,7 @@ Configuration (constructor arg, then environment): `url`/`QUIP_RPC_URL`, `seed`,
 
 ## Dependency Model
 
-`SolverCPU` needs only the base package. Every other solver needs an optional extra, and its dependency is imported only when the solver is constructed, so `import xqsa` never fails: `InProcessCuda`, `InProcessMetal` and `InProcessDWave` import theirs inside `__init__`, `SolverGPU` imports the engine module it picks, and `SolverQuip` checks for `substrate-interface` and imports its signing module on construction.
+`SolverCPU` and `SolverQuip` need only the base package. The GPU and D-Wave solvers need an optional extra, and its dependency is imported only when the solver is constructed, so `import xqsa` never fails: `InProcessCuda`, `InProcessMetal` and `InProcessDWave` import theirs inside `__init__`, `SolverGPU` imports the engine module it picks, and `SolverQuip` imports its chain client and signing module on construction.
 
 - `ImportError` with a `pip install xquad[extra]` hint when the required extra is not installed
 - `RuntimeError` when required hardware is not detected (GPU, QPU)
@@ -123,7 +123,7 @@ Configuration (constructor arg, then environment): `url`/`QUIP_RPC_URL`, `seed`,
 | `SolverGPU(engine="cuda")` | `InProcessCuda` (`inprocess/cuda.py`) | `[cuda]` | NVIDIA CUDA GPU | implemented |
 | `SolverGPU(engine="metal")` | `InProcessMetal` (`inprocess/metal.py`) | `[metal]` | Apple Metal GPU | implemented |
 | `SolverDWave(mode="qpu")` | `InProcessDWave` (`inprocess/dwave.py`) | `[dwave]` | D-Wave QPU (cloud) | implemented |
-| `SolverQuip` | -- (`quip/`) | `[quip]` | Quip Network mempool (miner-solved) | implemented |
+| `SolverQuip` | -- (`quip/`) | (base) | Quip Network mempool (miner-solved) | implemented |
 | `SolverIBMQAOA` | -- | `[ibm]` | IBM QPU / AerSimulator | planned |
 | `SolverIonQQAOA` | -- | `[ionq]` | IonQ trapped-ion QPU | planned |
 
@@ -139,7 +139,7 @@ The public classes live in `solvers.py`, except `SolverQuip` in the `quip/` pack
 | `cuda` | `SolverGPU(engine="cuda")` |
 | `metal` | `SolverGPU(engine="metal")` |
 | `dwave` | `SolverDWave()` |
-| `quip` | `SolverQuip()` (env-configured; no seed; needs `[quip]`) |
+| `quip` | `SolverQuip()` (env-configured; no seed) |
 
 ## Protocol Miner Equivalence
 

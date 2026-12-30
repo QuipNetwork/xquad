@@ -6,9 +6,9 @@ that wire format. For the human-readable `.xqasm` source format and how it
 compiles down to this, see [Assembly](assembly.md).
 
 The normative source is
-[`spec/xqvm/ENCODING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ENCODING.md).
+[`spec/xqvm/ENCODING.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ENCODING.md).
 The Rust implementation of the header is
-[`Program::encode`/`Program::decode`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/bytecode/program.rs).
+[`Program::encode`/`Program::decode`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/bytecode/program.rs).
 
 ## The XQBC header
 
@@ -135,7 +135,7 @@ the assembler pick the width.
 
 ## Where this is implemented
 
-- [`spec/xqvm/ENCODING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ENCODING.md) is the normative reference.
-- [`xqvm/src/bytecode/program.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/bytecode/program.rs) implements the header encode/decode and owns the pre-scanned `JumpTable`.
-- [`xqvm/src/bytecode/codec.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/bytecode/codec.rs) implements the per-instruction operand encoding.
-- [`xqvm/src/checker/scan.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/checker/scan.rs) implements the single linear pass that builds the id-to-offset lookup and checks for undefined jump targets in the same walk.
+- [`spec/xqvm/ENCODING.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ENCODING.md) is the normative reference.
+- [`xqvm/src/bytecode/program.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/bytecode/program.rs) implements the header encode/decode and owns the pre-scanned `JumpTable`.
+- [`xqvm/src/bytecode/codec.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/bytecode/codec.rs) implements the per-instruction operand encoding.
+- [`xqvm/src/checker/scan.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/checker/scan.rs) implements the single linear pass that builds the id-to-offset lookup and checks for undefined jump targets in the same walk.

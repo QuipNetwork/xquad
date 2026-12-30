@@ -100,11 +100,9 @@ builds a solver against a preset, ``aglais`` (the public testnet) or ``devnet``
 Signing is hybrid (sr25519 + FN-DSA-512): the chain's ``Signature`` is
 ``HybridTxSignature``, which ``substrate-interface`` cannot produce, so all
 crypto is delegated to the ``quip_signer`` extension and extrinsic assembly to
-:mod:`xqsa.quip.signing`. Install both with ``pip install xquad[quip]`` (or
-``uv sync --extra quip``); ``quip_signer`` resolves a wheel on Linux and builds
-from its sdist with a local Rust toolchain elsewhere. It is lazy-imported, so
-every other xqsa solver installs and runs without it; only constructing
-``SolverQuip`` requires the extra.
+:mod:`xqsa.quip.signing`. Both ship in the base install (``pip install xquad``).
+They are imported lazily, so ``import xqsa`` and every other solver do not load
+the chain client; constructing ``SolverQuip`` does.
 
 The chain client is built by :func:`xqsa.quip.metadata.connect`, not by
 ``substrateinterface.SubstrateInterface`` directly: Quip runtimes serve Metadata

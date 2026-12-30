@@ -23,10 +23,23 @@ optimized samples. SolverCPU, SolverGPU and SolverDWave run in-process;
 xqsa.quip.SolverQuip submits to the Quip network.
 """
 
-from . import quip as quip
-from ._deprecated import flat_quip_dir, flat_quip_getattr
-from .solver import Solver, SolverResult
-from .solvers import DEFAULT_SOLVER, SOLVERS, SolverCPU, SolverDWave, SolverGPU, build_solver
+import warnings
+
+# dwave-samplers' docstrings (and dimod's, in some releases) hold invalid
+# escape sequences. Python 3.13 reports each one as a SyntaxWarning when it
+# first compiles the module, so a fresh install printed them on the first
+# `import xqsa`, before any `.pyc` was cached. The filter has to be in place
+# before anything below imports dimod, as xqsa.solver does at module level.
+# A compile-time warning carries the file path as its module, so the pattern
+# matches a path, with either separator. QUI-1637 takes both packages out of
+# the base install, and this filter goes with them. The imports below
+# follow it on purpose, hence their E402 waivers.
+warnings.filterwarnings("ignore", category=SyntaxWarning, module=r".*[/\\](dwave|dimod)[/\\]")
+
+from . import quip as quip  # noqa: E402
+from ._deprecated import flat_quip_dir, flat_quip_getattr  # noqa: E402
+from .solver import Solver, SolverResult  # noqa: E402
+from .solvers import DEFAULT_SOLVER, SOLVERS, SolverCPU, SolverDWave, SolverGPU, build_solver  # noqa: E402
 
 __all__ = [
     "Solver",

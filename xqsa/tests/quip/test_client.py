@@ -1224,7 +1224,7 @@ def _default_iface(*, with_default_spec_const: bool = False, balance: int | None
 def _install(monkeypatch, iface: object, *, substrate_raises: Exception | None = None) -> None:
     monkeypatch.setitem(sys.modules, "substrateinterface", _fake_substrate_module(iface, raises=substrate_raises))
     monkeypatch.setitem(sys.modules, "quip_signer", _fake_quip_signer())
-    # The rest of the [quip] extra: connect imports certifi for wss:// URLs on
+    # certifi too: connect imports it for wss:// URLs on
     # macOS. Pin the platform so every CI host takes that branch.
     monkeypatch.setattr(sys, "platform", "darwin")
     certifi = types.ModuleType("certifi")
@@ -1263,26 +1263,6 @@ def _make_solver(monkeypatch, *, iface: FakeSubstrate | None = None, **kwargs):
     if isinstance(order, dict) and order.get("proposer") == SIGNER_ACCOUNT:
         order["proposer"] = "0x" + bytes(solver._signer.account_id).hex()
     return solver
-
-
-class TestSolverQuipGuards:
-    """The two lazy-import guards report distinct, actionable messages."""
-
-    def test_missing_substrate_interface(self, monkeypatch) -> None:
-        monkeypatch.setitem(sys.modules, "substrateinterface", None)
-        from xqsa.quip import SolverQuip
-
-        with pytest.raises(ImportError, match=r"xquad\[quip\]"):
-            SolverQuip(url="ws://fake", seed=VALID_SEED)
-
-    def test_missing_quip_signer(self, monkeypatch) -> None:
-        # substrate-interface imports fine; the signer extension does not.
-        monkeypatch.setitem(sys.modules, "substrateinterface", _fake_substrate_module(_default_iface()))
-        monkeypatch.setitem(sys.modules, "quip_signer", None)
-        from xqsa.quip import SolverQuip
-
-        with pytest.raises(ImportError, match="quip_signer signing extension"):
-            SolverQuip(url="ws://fake", seed=VALID_SEED)
 
 
 class TestSolverQuipConstruction:
@@ -2428,8 +2408,9 @@ class TestSolverQuipSubmission:
 
         The enum below mirrors the pallet: declaration order sets the index.
         """
-        base = pytest.importorskip("scalecodec.base", reason="scalecodec not installed ([quip] extra)")
-        presets = pytest.importorskip("scalecodec.type_registry")
+        import scalecodec.base as base
+        import scalecodec.type_registry as presets
+
         config = base.RuntimeConfigurationObject()
         config.update_type_registry(presets.load_type_registry_preset("core"))
         config.update_type_registry(
@@ -2461,8 +2442,9 @@ class TestSolverQuipSubmission:
         The struct below mirrors ``IsingParams``, whose ceiling field is
         ``min_energy_milli`` before runtime 119 renames it ``max_energy_milli``.
         """
-        base = pytest.importorskip("scalecodec.base", reason="scalecodec not installed ([quip] extra)")
-        presets = pytest.importorskip("scalecodec.type_registry")
+        import scalecodec.base as base
+        import scalecodec.type_registry as presets
+
         config = base.RuntimeConfigurationObject()
         config.update_type_registry(presets.load_type_registry_preset("core"))
         config.update_type_registry(
@@ -3581,7 +3563,7 @@ class TestSolverQuipQuote:
         solver = _make_solver(monkeypatch, iface=iface, topology=TOPO_HASH)
         _patch_signing(monkeypatch, solver)
         quote = solver.quote(_model())
-        ss58_encode = pytest.importorskip("scalecodec.utils.ss58").ss58_encode
+        from scalecodec.utils.ss58 import ss58_encode
 
         assert quote.account == ss58_encode(bytes(solver._signer.account_id), 42)
         assert quote.account.startswith("5")

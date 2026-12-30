@@ -39,7 +39,7 @@ class by :func:`v14_interface_class`. Nothing global is patched: an unrelated
 
 ``substrate-interface`` is imported lazily (by :func:`connect`, or by the caller
 that passes the base class to :func:`v14_interface_class`), so importing this
-module never requires the ``[quip]`` extra.
+module does not load it.
 
 Usage::
 
@@ -104,7 +104,7 @@ _READ_METHOD_PREFIXES = ("state_", "chain_", "system_", "payment_")
 def _transport_faults() -> tuple[type[Exception], ...]:
     """The exceptions that mean the connection failed: an empty frame, a lost socket, a websocket error.
 
-    Imported lazily, so this module imports without the ``[quip]`` extra.
+    Imported lazily, so importing this module does not load ``websocket``.
     """
     from websocket import WebSocketException
 
@@ -384,7 +384,7 @@ def v14_interface_class(base: type) -> type:
     """Return a ``base`` subclass that decodes chain metadata at V14 and recovers reads from a dropped connection.
 
     ``base`` is the ``SubstrateInterface`` class to specialize, passed in rather
-    than imported so this module stays free of the optional ``[quip]`` extra.
+    than imported so importing this module does not load substrate-interface.
     Cached, so repeated calls for one base yield one class.
     """
     return type(f"V14{base.__name__}", (_V14MetadataMixin, _ReconnectingMixin, base), {})

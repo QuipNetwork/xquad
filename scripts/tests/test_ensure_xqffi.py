@@ -106,7 +106,7 @@ def _uv_calls(repo: Path) -> list[str]:
 def test_present_extension_skips_uv(repo: Path, bindir: Path) -> None:
     (repo / "xqffi" / "xqffi.abi3.so").touch()
 
-    result = _run(repo, bindir, "--extra", "quip")
+    result = _run(repo, bindir, "--extra", "dwave")
 
     assert result.returncode == 0, result.stderr
     assert _uv_calls(repo) == []
@@ -122,11 +122,11 @@ def test_windows_extension_counts_as_present(repo: Path, bindir: Path) -> None:
 
 
 def test_missing_extension_is_restored_with_the_callers_arguments(repo: Path, bindir: Path) -> None:
-    result = _run(repo, bindir, "--extra", "quip", create=True)
+    result = _run(repo, bindir, "--extra", "dwave", create=True)
 
     assert result.returncode == 0, result.stderr
     assert "reinstalling the xquad project" in result.stdout
-    assert _uv_calls(repo) == ["sync", "--extra", "quip", "--reinstall-package", "xquad"]
+    assert _uv_calls(repo) == ["sync", "--extra", "dwave", "--reinstall-package", "xquad"]
     assert (repo / "xqffi" / "xqffi.abi3.so").exists()
 
 

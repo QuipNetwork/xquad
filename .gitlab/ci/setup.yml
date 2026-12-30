@@ -340,13 +340,10 @@
 # to share a pattern the root config deliberately omits as non-functional.
 # Dead config plus a misleading comment (audit finding CI-10).
 #
-# CACHE WRITERS: both current consumers (test:python, test:quip) genuinely
-# write here, so neither becomes `policy: pull`. test:python pulls in
-# `deps-py` (a `uv sync` that rebuilds xqffi's cdylib when its Rust inputs
-# changed) via its Makefile prerequisites. test:quip does its own
-# `uv sync --extra quip`, which pulls in the quip_signer wheel test:python
-# does not install -- it is the sole writer for that part of the cache's
-# contents. Leave both at the default pull-push policy.
+# CACHE WRITER: the one current consumer, test:python, genuinely writes
+# here, so it does not become `policy: pull`. It pulls in `deps-py` (a
+# `uv sync` that rebuilds xqffi's cdylib when its Rust inputs changed)
+# via its Makefile prerequisites. Leave it at the default pull-push policy.
 .python:
     before_script:
         - !reference [.fragments, uv-sync]
@@ -542,10 +539,10 @@
 # The five phases are a deliberate gating topology, not five stages that
 # merely happen to run one after another:
 #
-#   verify:*, test:*  -- all twelve jobs carry `needs: []` and start at
+#   verify:*, test:*  -- all ten jobs carry `needs: []` and start at
 #                         t=0. verify and test are peers, not a chain --
 #                         test does NOT wait for verify to pass first.
-#                         Eight of the twelve are created on every
+#                         Six of the ten are created on every
 #                         pipeline; test:wasm, test:substrate,
 #                         test:windows and verify:substrate-deny are
 #                         path-gated and may be absent -- see test.yml's
@@ -664,7 +661,7 @@
 # pipelines the dropped edges affect only docs:* and release:validate,
 # neither of which publishes anything.
 #
-# The two lists below -- the ten-entry verify+test gate and the thirteen-
+# The two lists below -- the nine-entry verify+test gate and the twelve-
 # entry verify+test+hardware gate -- are shared via `!reference`, not a
 # YAML anchor (anchors don't cross `include:`, see this file's top-of-file
 # comment), so each gate is written once here instead of being retyped
@@ -679,7 +676,6 @@
           optional: true
         - test:rust
         - test:python
-        - test:quip
         - job: test:wasm
           optional: true
         - job: test:substrate
@@ -693,7 +689,6 @@
           optional: true
         - test:rust
         - test:python
-        - test:quip
         - job: test:wasm
           optional: true
         - job: test:substrate

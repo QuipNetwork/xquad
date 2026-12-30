@@ -233,7 +233,7 @@ used. [Expressions](expressions.md) covers `LoopVar` and `RegLoad`, the
 two symbolic types this page's fragments do not need yet; the full type
 table, including register-allocation and error-condition details past
 what this page restates, is in
-[`spec/xqcp/TYPES.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/TYPES.md).
+[`spec/xqcp/TYPES.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqcp/TYPES.md).
 
 With inputs declared and a model allocated, the next thing every problem
 body needs is a way to compute with them -- see

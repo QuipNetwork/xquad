@@ -71,7 +71,7 @@ make check-stubs      # mypy stubtest + fault docstrings -- the xqffi .pyi stubs
 make check-cache-keys # every workspace file the xqffi build reads matches a uv cache-keys entry
 make repl             # Python REPL with xqffi, xqcp, xqsa and xquad importable
 
-# Windows has no make: test-py and test-quip-sign in one PowerShell script (CI test:windows)
+# Windows has no make: test-py in one PowerShell script (CI test:windows)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-windows-tests.ps1
 
 # Conformance and examples
@@ -383,7 +383,7 @@ happened to share a stage barrier and nothing else:
 | Phase | Question it answers | What it covers |
 | --- | --- | --- |
 | `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, Python advisories and licenses (pip-audit, `python-deny.toml`), the fresh-xqffi-cdylib check, the xqffi type-stub check, the uv cache-keys completeness check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render and filter check |
-| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture; the Python suite and the signing-layer tests on native Windows |
+| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest, including the Quip signing-layer tests, and example smoke tests (Python); WASM no_std tests; Substrate pallet fixture; the Python suite on native Windows |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
 | `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
 | `release` | Is the artefact publishable, and (on a tag) published? | `release:validate` packaging checks on every pipeline including tags; crates.io + PyPI publishing and GitLab Release notes via git-cliff on a pushed tag |
@@ -456,9 +456,8 @@ the release merge request's checklist asks for it green instead. When
 `hopper` is down for longer than a retry, set the project CI/CD variable
 `XQUAD_WINDOWS_SUITE` to `off`: the job is then created nowhere, and
 nothing tests Windows until the variable is removed. The script reads its
-uv pin from the Makefile and repeats the `test-py` and `test-quip-sign`
-selections, which `scripts/tests/test_run_windows_tests.py` holds to the
-Makefile's.
+uv pin from the Makefile and repeats the `test-py` selection, which
+`scripts/tests/test_run_windows_tests.py` holds to the Makefile's.
 
 `hopper` is one persistent machine, and the same runner account runs
 merge request code and protected-ref and tag jobs on it, so a merge

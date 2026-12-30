@@ -18,8 +18,8 @@
 """
 Every Quip error class, in one dependency-free module.
 
-Nothing here imports the optional ``[quip]`` extra, so ``xqsa`` re-exports
-these without ``substrate-interface`` or ``quip_signer`` installed.
+Nothing here imports ``substrate-interface`` or ``quip_signer``, so ``xqsa``
+re-exports these without loading the chain client.
 """
 
 from __future__ import annotations
@@ -58,8 +58,8 @@ class QuipSigningError(QuipError):
 
     Defined here in the dependency-free errors module (rather than in
     :mod:`xqsa.quip.signing`, which does ``import quip_signer`` at module top) so it can
-    be re-exported from ``xqsa`` without pulling in the optional ``[quip]``
-    extra -- ``import xqsa`` stays healthy without the extension installed.
+    be re-exported from ``xqsa`` without loading the extension -- ``import xqsa``
+    stays light.
     """
 
 
@@ -81,7 +81,7 @@ class QuipMetadataError(QuipError):
 
     Defined here in the dependency-free errors module for the same reason as
     :class:`QuipSigningError`: it can be re-exported from ``xqsa`` without
-    pulling in the optional ``[quip]`` extra.
+    loading the chain client.
     """
 
 

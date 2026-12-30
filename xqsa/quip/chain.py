@@ -963,12 +963,12 @@ def _is_storage_absent(exc: BaseException) -> bool:
     Distinguishes an older runtime that simply lacks the storage item (a genuine
     absence, which the caller reports as "no chain default") from a
     transport/decode fault (surface as an error).
-    The exception type is imported lazily so this module still imports without the
-    optional ``[quip]`` extra installed.
+    The exception type is imported lazily, so importing this module does not load
+    substrate-interface.
     """
     try:
         from substrateinterface.exceptions import StorageFunctionNotFound
-    except Exception:  # noqa: BLE001 -- extra not installed / stubbed in tests.
+    except Exception:  # noqa: BLE001 -- stubbed out in tests.
         return False
     return isinstance(exc, StorageFunctionNotFound)
 

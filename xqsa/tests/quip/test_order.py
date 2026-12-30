@@ -1971,7 +1971,7 @@ class TestJobOrderDisplay:
         assert {len(line) for line in text.splitlines()} == {72}
 
     def test_receipt_row_names_the_leader(self, monkeypatch) -> None:
-        ss58_encode = pytest.importorskip("scalecodec.utils.ss58").ss58_encode
+        from scalecodec.utils.ss58 import ss58_encode
 
         solver, _ = _ready(monkeypatch)
         order = solver.create_order(_model()).submit()
@@ -1991,7 +1991,7 @@ class TestJobOrderDisplay:
         assert any(line.startswith("│ Placed      topology, ") for line in lines)
 
     def test_quote_box_carries_a_full_ss58_address(self, monkeypatch) -> None:
-        ss58_encode = pytest.importorskip("scalecodec.utils.ss58").ss58_encode
+        from scalecodec.utils.ss58 import ss58_encode
 
         solver, _ = _ready(monkeypatch)
         text = str(solver.create_order(_model()).quote())

@@ -20,9 +20,8 @@ Tests for the V14 metadata shim (xqsa.quip.metadata).
 
 The shim is exercised over a stub interface rather than ``substrate-interface``:
 it never imports the library itself (the base class is passed in), so these run
-everywhere, without the ``[quip]`` extra and without a chain. ``scalecodec`` is
-stubbed for the same reason -- the real V14 decode is covered live by
-``test_live.py``.
+without a chain. ``scalecodec`` is stubbed too -- the real V14 decode is covered
+live by ``test_live.py``.
 
 Two stubs matter: one that serves ``Metadata_metadata_at_version`` and one that
 does not, covering the runtime-API path, the ``state_getMetadata`` fallback, and
@@ -143,7 +142,7 @@ class _SubstrateRequestException(Exception):
 
 @pytest.fixture(autouse=True)
 def _stub_websocket(monkeypatch) -> None:
-    """Make ``from websocket import WebSocketException`` resolve without the ``[quip]`` extra."""
+    """Make ``from websocket import WebSocketException`` resolve to the stand-in the stubs raise."""
     module = types.ModuleType("websocket")
     module.WebSocketException = _WebSocketException  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "websocket", module)

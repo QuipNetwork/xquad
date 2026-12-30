@@ -13,7 +13,7 @@
         lint-advisories-py lint-licenses-py check-uv-lock regen-uv-lock \
         fmt fmt-rs fmt-toml fmt-check fmt-check-rs fmt-check-toml fmt-py fmt-check-py \
         test test-unit-rs test-integ-rs test-doc test-miri test-py test-wasm test-substrate-fixture \
-        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs check-cache-keys \
+        test-quip test-quip-e2e check-xqffi-fresh check-stubs check-cache-keys \
         test-cuda test-qpu test-metal \
         conformance conformance-coverage \
         example-smoke \
@@ -703,17 +703,17 @@ test-miri: deps-miri
 # pytest call from re-resolving the environment it was just given.
 # Excludes the hardware-backed solver tests (cuda/qpu/metal); those run in
 # their own GPU/QPU runner jobs (.gitlab/ci/hardware.yml) where they hard-fail
-# on a missing device/token rather than skip. Also excludes the Quip signing
-# tests (quip), which need the `[quip]` extra and run in the dedicated
-# `test:quip` job (.gitlab/ci/test.yml). This job runs everywhere, so it must
-# deselect them or they would run unconfigured in CI.
+# on a missing device/token rather than skip. Also excludes the live Quip
+# Network tests (quip), which need a running devnet and QUIP_RPC_URL; run them
+# with `make test-quip-e2e`. The SolverQuip signing tests need no chain and
+# carry no marker, so they run here.
 # The real quip-cpu-sa binary tests (quip_cpu) are deselected too; run them on
 # their own with `-m quip_cpu` and XQSA_QUIP_CPU_SA set.
 #
 # scripts/run-windows-tests.ps1 repeats this recipe's paths and marker
-# expression, and test-quip-sign's, for Windows, which has no make.
+# expression for Windows, which has no make.
 # scripts/tests/test_run_windows_tests.py fails when they differ, so change
-# the script in the same commit as either recipe.
+# the script in the same commit as the recipe.
 test-py: deps-py
 	uv run --no-sync pytest xqcp/tests xqsa/tests xquad/tests scripts/tests -m "not cuda and not qpu and not metal and not quip and not quip_cpu"
 
@@ -738,40 +738,23 @@ test-wasm: deps-wasm
 test-substrate-fixture:
 	cargo test --locked --manifest-path fixtures/pallet-xqvm/Cargo.toml
 
-# Full SolverQuip sweep -- the signing tests plus the live-devnet end-to-end
-# suite. Run this when an MR changes SolverQuip (xqsa/quip/); it is the
-# Optional Check the MR template names. Opt-in and NOT part of `make test` /
+# Full SolverQuip sweep -- the signing tests (xqsa/tests/quip/test_signing.py,
+# which `make test-py` also runs) and then the live-devnet end-to-end suite.
+# Run this when an MR changes SolverQuip (xqsa/quip/); it is the Optional
+# Check the MR template names. Opt-in and NOT part of `make test` /
 # preflight: the e2e leaf needs a running Quip devnet and hard-errors without
 # QUIP_RPC_URL, so drive it with the devnet env vars set (see test-quip-e2e):
 #
 #   make test-quip \
 #       QUIP_RPC_URL=ws://localhost:20049/rpc \
 #       QUIP_FAUCET_URL=http://localhost:20049/api/faucet
-test-quip: test-quip-sign test-quip-e2e
-
-# Run the quip-marked signing tests (xqsa/tests/quip/test_signing.py): the
-# pure-Python SCALE / keystore / extrinsic tests that need the `[quip]` extra
-# and so are deselected by `make test-py` (`-m "not ... quip"`). This is the
-# local leaf for the CI `test:quip` job (.gitlab/ci/test.yml).
-#
-# Two-step shape, matching scripts/run-hardware-tests.sh rather than
-# test-py's `deps-py` + `uv run --no-sync` pair:
-#   1. `uv sync --extra quip` -- extras-bearing sync, which also rebuilds
-#      xqffi when its Rust inputs changed. setup.yml names test:quip the
-#      SOLE writer of the quip extra's cache contents, and it holds that
-#      role only because this call performs its own sync (it pulls in the
-#      quip_signer wheel test:python does not install). A `deps-py`
-#      prerequisite would sync without the extra and drop that role.
-#   2. `uv run --no-sync pytest ...` -- runs in the environment step 1
-#      wrote, with no second resolve.
-test-quip-sign:
-	uv sync --extra quip
-	@bash scripts/ensure-xqffi.sh --extra quip
-	uv run --no-sync pytest xqsa/tests/quip/test_signing.py -m quip
+test-quip: deps-py
+	uv run --no-sync pytest xqsa/tests/quip/test_signing.py
+	$(MAKE) test-quip-e2e
 
 # Live Quip Network devnet end-to-end tests for SolverQuip
-# (xqsa/tests/quip/test_live.py) -- the chain-backed sibling of
-# `test-quip-sign`. Opt-in and deliberately NOT part of `make test` /
+# (xqsa/tests/quip/test_live.py), the tests `make test-py` deselects with
+# `-m "not ... quip"`. Opt-in and deliberately NOT part of `make test` /
 # preflight: like the cuda / qpu / metal hardware tiers they need a running
 # Quip devnet, so they are driven by hand or a dedicated runner. Point the two
 # env vars at the devnet's RPC + faucet:
@@ -785,15 +768,16 @@ test-quip-sign:
 # skipped pass. QUIP_FAUCET_URL is optional but needed for the funded tier;
 # without it only the read-only connectivity tests run.
 #
-# Same two-step shape as test-quip-sign above, for the same reason. See
-# its comment; not repeated here.
+# The URL check runs before the sync, so a missing URL fails at once. Then
+# the deps-py pair, as test-py: `uv sync` (rebuilding xqffi when its Rust
+# inputs changed) and pytest under `--no-sync`.
 test-quip-e2e:
 	@if [ -z "$(QUIP_RPC_URL)" ]; then \
 		echo "error: QUIP_RPC_URL is required (e.g. make test-quip-e2e QUIP_RPC_URL=ws://localhost:20049/rpc QUIP_FAUCET_URL=http://localhost:20049/api/faucet)" >&2; \
 		exit 2; \
 	fi
-	uv sync --extra quip
-	@bash scripts/ensure-xqffi.sh --extra quip
+	uv sync
+	@bash scripts/ensure-xqffi.sh
 	QUIP_RPC_URL="$(QUIP_RPC_URL)" QUIP_FAUCET_URL="$(QUIP_FAUCET_URL)" \
 		uv run --no-sync pytest xqsa/tests/quip/test_live.py -m quip -v -rs
 
@@ -813,14 +797,13 @@ test-quip-e2e:
 # would prune the extra.
 #
 # Opt-in and deliberately NOT part of `make test` / preflight, same policy
-# as test-quip-sign / test-quip-e2e above: each needs a real GPU, a D-Wave
-# API token, or an Apple Silicon host with Metal available, so they are
-# driven by a dedicated CI runner (.gitlab/ci/hardware.yml, whose three jobs
-# now invoke these very targets rather than calling pytest directly) or by
-# hand.
-# No test-hardware aggregate: unlike test-quip (sign + e2e both run
-# against the same devnet from any machine), no single environment has a
-# GPU, a D-Wave token and Metal all at once, so bundling all three behind
+# as test-quip-e2e above: each needs a real GPU, a D-Wave API token, or an
+# Apple Silicon host with Metal available, so they are driven by a
+# dedicated CI runner (.gitlab/ci/hardware.yml, whose three jobs now invoke
+# these very targets rather than calling pytest directly) or by hand.
+# No test-hardware aggregate: unlike test-quip (the signing tests need no
+# chain, and e2e reaches a devnet from any machine), no single environment
+# has a GPU, a D-Wave token and Metal all at once, so bundling all three behind
 # one target would either be unrunnable everywhere or misleadingly imply
 # they belong in one invocation.
 test-cuda:
@@ -850,8 +833,8 @@ test-metal:
 # every file a new modification time, so the sync rebuilds whatever the
 # list holds; a Rust input missing from it only bites a local checkout
 # whose sole change is that file. check-cache-keys, below, is the check
-# that holds the list complete. Same two-step shape as test-quip-sign / test-quip-e2e above
-# and run-hardware-tests.sh: extras-bearing sync, then `--no-sync` on
+# that holds the list complete. Same two-step shape as
+# run-hardware-tests.sh: extras-bearing sync, then `--no-sync` on
 # everything after it.
 #
 # `dwave` is the extra to sync, not `cuda` or `metal`: dwave-system

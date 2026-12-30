@@ -19,19 +19,11 @@ itself. Submit orders from Python, then follow them from the shell.
 
 ## Installation
 
-The group needs the `quip` extra, which brings in the chain client and
-the signing extension:
+The base install carries the group, with the chain client and the
+signing extension it needs:
 
 ```sh
-pip install 'xquad[quip]'
-```
-
-Without it, every `xquad quip` command, and `--help` below the group
-level, prints this on stderr and exits 1, while `xquad quip --help`,
-`xquad --help` and `xquad vm` keep working:
-
-```text
-`xquad quip` needs the Quip extra: `pip install 'xquad[quip]'`
+pip install xquad
 ```
 
 ## Global options
@@ -75,11 +67,10 @@ option of the group, so it goes before the command:
 `xquad quip --network aglais --json account show`. Errors go to stderr
 prefixed `Error:`, in both modes. The no-account error carries the
 `account list` guidance under it, and a usage error prints a `Usage:`
-line above it; the per-order lines of `reclaim --all` and the
-missing-extra hint have no prefix.
+line above it; the per-order lines of `reclaim --all` have no prefix.
 
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | Success. |
-| `1` | The command failed: a chain or account error, the missing extra, no account set up, or a `reclaim --all` in which some order was not reclaimed. |
+| `1` | The command failed: a chain or account error, no account set up, or a `reclaim --all` in which some order was not reclaimed. |
 | `2` | A usage error, such as an unknown flag or `--network` with `--url`. |

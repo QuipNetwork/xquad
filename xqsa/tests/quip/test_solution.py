@@ -185,7 +185,6 @@ class TestPickBest:
         )
 
     def test_allowlist_note_text(self) -> None:
-        pytest.importorskip("scalecodec", reason="SS58 needs the [quip] extra")
         alice = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
         bob = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
         note = no_answer_note(None, AccessAllow(accounts=[alice, bob], types=["QpuDwave"]))

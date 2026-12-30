@@ -25,20 +25,16 @@
 #
 # It puts the uv the Makefile pins (UV_VERSION) on PATH, installs Python 3.13
 # through uv, installs the toolchain rust-toolchain.toml names through rustup,
-# runs `uv sync --locked --extra quip` (which builds xqffi through maturin and
-# quip-signer from its source distribution: neither has a Windows wheel),
-# reinstalls the xquad project when that sync left xqffi\xqffi*.pyd missing
+# runs `uv sync --locked` (which builds xqffi through maturin and quip-signer
+# from its source distribution: neither has a Windows wheel), reinstalls the
+# xquad project when that sync left xqffi\xqffi*.pyd missing
 # (scripts/ensure-xqffi.sh does the same on Linux and macOS), and then runs
-# pytest twice:
+# pytest once, on what `make test-py` runs. That selection takes in the
+# SolverQuip signing tests.
 #
-#   standard  what `make test-py` runs
-#   quip      what `make test-quip-sign` runs: the signing tests carry the
-#             `quip` marker, so the standard run deselects them even with the
-#             extra installed
-#
-# Both runs happen even when the first fails, and the script exits non-zero
-# when either did. scripts/tests/test_run_windows_tests.py holds the two
-# selections below to the Makefile's, so edit them there and here together.
+# The script exits non-zero when pytest did.
+# scripts/tests/test_run_windows_tests.py holds the selection below to the
+# Makefile's, so edit it there and here together.
 #
 # Requirements this script does not install: the MSVC build tools (the C++
 # workload of Visual Studio Build Tools), which rustc links with, and
@@ -91,8 +87,8 @@
 
 [CmdletBinding()]
 param(
-    # A directory for pytest's JUnit XML reports, standard.xml and quip.xml.
-    # No reports when empty.
+    # A directory for pytest's JUnit XML report, standard.xml. No report
+    # when empty.
     [string]$JUnitDir = ''
 )
 
@@ -126,12 +122,8 @@ $RustupInitSha256 = '38027d51d69a5d05493627a0634dbea52d6cd793c8f072d2373d3f4163e
 # The `make test-py` selection (Makefile, test-py target).
 $StandardPaths = @('xqcp/tests', 'xqsa/tests', 'xquad/tests', 'scripts/tests')
 $StandardMarkers = 'not cuda and not qpu and not metal and not quip and not quip_cpu'
-# The `make test-quip-sign` selection (Makefile, test-quip-sign target).
-$QuipPaths = @('xqsa/tests/quip/test_signing.py')
-$QuipMarkers = 'quip'
-# The one sync, with the extra the quip run needs; the xqffi reinstall
-# repeats it, so the extra stays installed.
-$SyncArgs = @('sync', '--locked', '--extra', 'quip')
+# The one sync; the xqffi reinstall repeats it.
+$SyncArgs = @('sync', '--locked')
 
 function Invoke-Native {
     param(
@@ -382,7 +374,7 @@ if ($BuildDirTools) {
 Invoke-Native 'rustc' @('--version', '--verbose')
 Invoke-Native 'cargo' @('--version')
 
-Write-Section 'uv sync --extra quip (builds xqffi and quip-signer)'
+Write-Section 'uv sync (builds xqffi and quip-signer)'
 try {
     Invoke-Native 'uv' $SyncArgs
 } catch {
@@ -431,28 +423,20 @@ if (Test-Path $pytestHome) {
 New-Item -ItemType Directory -Force -Path $pytestHome | Out-Null
 $savedUserProfile = $env:USERPROFILE
 $savedHome = $env:HOME
-$runs = @(
-    @{ Name = 'standard'; Paths = $StandardPaths; Markers = $StandardMarkers },
-    @{ Name = 'quip'; Paths = $QuipPaths; Markers = $QuipMarkers }
-)
-$failed = @()
+$pytestExit = 0
 try {
     $env:USERPROFILE = $pytestHome
     $env:HOME = $pytestHome
-    # pytest's exit code is the verdict, so these do not go through
-    # Invoke-Native: a failing run must not stop the other from running.
+    # pytest's exit code is the verdict, so this does not go through
+    # Invoke-Native: the verdict is reported below, after the cleanup.
     $ErrorActionPreference = 'Continue'
-    foreach ($run in $runs) {
-        Write-Section "pytest ($($run.Name))"
-        $pytestArgs = @('run', '--no-sync', 'pytest') + $run.Paths + @('-m', $run.Markers, '-ra')
-        if ($JUnitDir) {
-            $pytestArgs += "--junitxml=$(Join-Path $JUnitDir "$($run.Name).xml")"
-        }
-        & uv @pytestArgs
-        if ($LASTEXITCODE -ne 0) {
-            $failed += "$($run.Name) (exit code $LASTEXITCODE)"
-        }
+    Write-Section 'pytest (standard)'
+    $pytestArgs = @('run', '--no-sync', 'pytest') + $StandardPaths + @('-m', $StandardMarkers, '-ra')
+    if ($JUnitDir) {
+        $pytestArgs += "--junitxml=$(Join-Path $JUnitDir 'standard.xml')"
     }
+    & uv @pytestArgs
+    $pytestExit = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = 'Stop'
     $env:USERPROFILE = $savedUserProfile
@@ -461,9 +445,9 @@ try {
 }
 
 Write-Host ''
-if ($failed.Count -gt 0) {
-    Write-Host "FAILED: $($failed -join ', ')"
+if ($pytestExit -ne 0) {
+    Write-Host "FAILED: pytest (exit code $pytestExit)"
     exit 1
 }
-Write-Host 'Both pytest runs passed.'
+Write-Host 'pytest passed.'
 exit 0

@@ -24,6 +24,18 @@ https://github.com/cool-japan/oxicode
 --------------------------------------------------------------------------------
 
 ================================================================================
+MIT-0 LICENSED COMPONENTS
+================================================================================
+
+The following components are licensed under the MIT No Attribution License.
+
+--------------------------------------------------------------------------------
+quip-signer 0.5.x (MIT-0)
+Copyright (c) Quip Network
+https://github.com/QuipNetwork/quip-validator
+--------------------------------------------------------------------------------
+
+================================================================================
 APACHE-2.0 OR MIT LICENSED COMPONENTS
 ================================================================================
 
@@ -111,6 +123,19 @@ Copyright (c) D-Wave Systems Inc.
 https://github.com/dwavesystems/dwave-samplers
 --------------------------------------------------------------------------------
 
+--------------------------------------------------------------------------------
+substrate-interface 1.8.x (Apache-2.0)
+Copyright (c) Stichting Polkascan (Polkascan Foundation)
+https://github.com/polkascan/py-substrate-interface
+--------------------------------------------------------------------------------
+
+--------------------------------------------------------------------------------
+websocket-client 1.x (Apache-2.0)
+Copyright 2025 engn33r
+Copyright (c) liris
+https://github.com/websocket-client/websocket-client
+--------------------------------------------------------------------------------
+
 ================================================================================
 APACHE-2.0 WITH LLVM-EXCEPTION LICENSED COMPONENTS
 ================================================================================
@@ -169,10 +194,10 @@ The following components are licensed under the Mozilla Public License 2.0.
 MPL-2.0 is a file-level copyleft license and is explicitly compatible with
 the GNU licenses, including AGPL-3.0-or-later.
 
-Unlike every other entry in this file, these are not dependencies resolved
-at build time. Three files derived from the documentation toolchain are
-copied into this repository under docs/book/theme/ and carry local
-modifications:
+certifi is a Python runtime dependency. The mdBook and mdbook-mermaid
+entries are not dependencies resolved at build time. Three files derived
+from the documentation toolchain are copied into this repository under
+docs/book/theme/ and carry local modifications:
 
     index.hbs           mdBook page template, theme picker trimmed
     css/variables.css   mdBook theme colors, replaced with the brand palette
@@ -181,6 +206,12 @@ modifications:
 Each file names its upstream source and the local changes in a comment at
 the top. They must be re-diffed against upstream whenever the pinned
 mdbook or mdbook-mermaid version in scripts/cargo-tools.lock changes.
+
+--------------------------------------------------------------------------------
+certifi 2026.x (MPL-2.0)
+Copyright (c) Kenneth Reitz
+https://github.com/certifi/python-certifi
+--------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
 mdBook 0.5.2 (MPL-2.0)

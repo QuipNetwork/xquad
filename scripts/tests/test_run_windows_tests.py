@@ -18,10 +18,10 @@
 """scripts/run-windows-tests.ps1 selects the tests the Makefile selects.
 
 Windows has no `make`, so the script repeats the pytest paths and marker
-expressions of `make test-py` and `make test-quip-sign`. Nothing on Windows
-would notice the two drifting apart: the Windows job would go on passing
-over a suite that is no longer the one Linux runs. These tests read both
-files as text, so they hold the script to the Makefile on any platform.
+expression of `make test-py`. Nothing on Windows would notice the two
+drifting apart: the Windows job would go on passing over a suite that is no
+longer the one Linux runs. These tests read both files as text, so they
+hold the script to the Makefile on any platform.
 
 The rest hold the script and the `test:windows` job to each other on what a
 run may take from the persistent `hopper` host (QUI-2713): tools only from
@@ -38,7 +38,6 @@ import re
 import shlex
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,23 +78,18 @@ def _script_string(name: str) -> str:
     return match.group(1)
 
 
-@pytest.mark.parametrize(
-    ("target", "paths", "markers"),
-    [
-        ("test-py", "StandardPaths", "StandardMarkers"),
-        ("test-quip-sign", "QuipPaths", "QuipMarkers"),
-    ],
-)
-def test_script_selection_matches_the_makefile(target: str, paths: str, markers: str) -> None:
-    make_paths, make_markers = _makefile_selection(target)
-    assert _script_array(paths) == make_paths
-    assert _script_string(markers) == make_markers
+def test_script_selection_matches_the_makefile() -> None:
+    make_paths, make_markers = _makefile_selection("test-py")
+    assert _script_array("StandardPaths") == make_paths
+    assert _script_string("StandardMarkers") == make_markers
 
 
-def test_script_syncs_the_extra_the_quip_run_needs() -> None:
-    """Without the extra the signing module is skipped whole and the quip run passes over nothing."""
-    assert _script_array("SyncArgs") == ["sync", "--locked", "--extra", "quip"]
-    assert "Invoke-Native 'uv' $SyncArgs" in SCRIPT.read_text(encoding="utf-8")
+def test_script_syncs_the_base_install_once() -> None:
+    """One locked sync, no extra: the signing tests need only the base install."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert _script_array("SyncArgs") == ["sync", "--locked"]
+    assert text.count("Invoke-Native 'uv' $SyncArgs") == 1
+    assert "--extra" not in text
 
 
 def test_script_restores_a_missing_xqffi_extension_before_pytest() -> None:
