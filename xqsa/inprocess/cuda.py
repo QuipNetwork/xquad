@@ -245,6 +245,27 @@ void sa_spin(
 )
 
 
+def open_cuda():
+    """Import CuPy and check that it sees a CUDA device, returning the module.
+
+    Raises:
+        ImportError: if ``cupy-cuda12x`` is not installed.
+        RuntimeError: if no NVIDIA CUDA GPU is usable.
+    """
+    try:
+        import cupy
+    except ImportError as exc:
+        raise ImportError("cupy is not installed. Install xquad with: pip install xquad[cuda]") from exc
+
+    try:
+        device_count = cupy.cuda.runtime.getDeviceCount()
+    except RuntimeError as exc:  # CuPy's CUDARuntimeError: no device, or an unusable driver
+        raise RuntimeError(f"No usable NVIDIA CUDA GPU: {exc}") from exc
+    if device_count == 0:
+        raise RuntimeError("No NVIDIA CUDA GPU detected. The CUDA engine requires an NVIDIA GPU with CUDA support.")
+    return cupy
+
+
 class InProcessCuda(Implementation):
     """Simulated annealing using custom CUDA kernels via CuPy.
 
@@ -291,15 +312,7 @@ class InProcessCuda(Implementation):
         _check_algorithm(algorithm, _SUPPORTED_ALGORITHMS, "the CUDA engine")
         _check_beta_schedule(beta_schedule_type)
 
-        try:
-            import cupy as _cupy
-        except ImportError as exc:
-            raise ImportError("cupy is not installed. Install xquad with: pip install xquad[cuda]") from exc
-
-        if _cupy.cuda.runtime.getDeviceCount() == 0:
-            raise RuntimeError("No NVIDIA CUDA GPU detected. The CUDA engine requires an NVIDIA GPU with CUDA support.")
-
-        self._cp = _cupy
+        self._cp = open_cuda()
         self.algorithm = algorithm
         super().__init__(
             num_reads=num_reads,

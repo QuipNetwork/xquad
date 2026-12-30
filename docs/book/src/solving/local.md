@@ -50,7 +50,8 @@ it to the constructor or to `solve()`.
 a dense array and runs parallel-replica simulated annealing directly on
 the GPU, in custom CUDA or Metal kernels. `engine` picks which, and it
 is required: `SolverGPU(engine="cuda")` or `SolverGPU(engine="metal")`,
-which are what the `cuda` and `metal` names build. Picking between the
+which are what the `cuda` and `metal` names build, or `engine="auto"` to
+use [whichever the machine has](#letting-the-hardware-pick). Picking between the
 CPU backend and either GPU engine is a performance question, not a
 correctness one -- see
 [Backends](../concepts/backends.md#what-actually-distinguishes-them);
@@ -111,7 +112,7 @@ Every parameter except `algorithm` is overridable per call via
 `xqsa.build_solver`, the
 backend-agnostic constructor covered in
 [Solving Overview](./#picking-a-backend-by-name), raises
-`num_reads` to 200 and `num_sweeps` to 2000 for both GPU engines
+`num_reads` to 200 and `num_sweeps` to 2000 for `cuda`, `metal` and `gpu`
 instead of using these defaults.
 
 The Metal engine computes coefficients in float32; the CUDA engine computes them
@@ -121,6 +122,36 @@ GPU run and a CPU run report the same authoritative energy regardless
 of which precision the search itself used. See
 [Energy and Precision](energy-and-precision.md) for what the float32
 downcast costs the Metal engine and when it matters.
+
+### Letting the Hardware Pick
+
+`engine="auto"` lets one script run on an NVIDIA machine and on a Mac. It
+looks for a CUDA GPU first, then a Metal one, and uses the first it finds.
+The result records which engine ran:
+
+```python
+solver = SolverGPU(engine="auto", num_reads=200, seed=42)
+result = solver.solve(model)
+print(result.metadata["params"]["engine"])
+# metal
+```
+
+`build_solver("gpu", seed=42)` does the same by name. Each engine still
+needs its own extra installed. If neither is usable, the constructor
+raises `RuntimeError` with the reason for each, and does not fall back to
+the CPU:
+
+```text
+No usable GPU engine.
+  cuda: cupy is not installed. Install xquad with: pip install xquad[cuda]
+  metal: No Metal GPU detected. The Metal engine requires a Mac with an Apple Metal GPU.
+```
+
+Only the hardware decides: `algorithm="gibbs"` on a CUDA machine raises
+`ValueError`, as it does with `engine="cuda"`. The two engines also differ
+in precision and default cooling schedule, so the same seed gives
+different samples on each. Name the engine when a run has to be
+reproducible.
 
 ## Driver Prerequisites
 

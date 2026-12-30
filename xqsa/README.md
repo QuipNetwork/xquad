@@ -11,6 +11,8 @@ toolchain. One interface, five backends:
 | Metal GPU SA / Gibbs | `SolverGPU(engine="metal")` | Locally, Apple GPU (macOS) | `pip install xquad[metal]` |
 | Quip network (on-chain mempool) | `SolverQuip` | Quip network | `pip install xquad[quip]` |
 
+`SolverGPU(engine="auto")` picks CUDA or Metal, whichever the machine has.
+
 ## Install
 
 `xqsa` ships inside the `xquad` distribution, which carries its extras:
@@ -40,7 +42,7 @@ model.set_linear(0, -1)
 model.set_quad(0, 1, 2)
 
 print(sorted(SOLVERS))
-# ['cpu', 'cuda', 'dwave', 'metal', 'quip']
+# ['cpu', 'cuda', 'dwave', 'gpu', 'metal', 'quip']
 
 solver = build_solver("cpu", seed=42)
 result = solver.solve(model)

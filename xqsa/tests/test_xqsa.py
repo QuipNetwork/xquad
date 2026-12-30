@@ -1063,6 +1063,11 @@ class TestSolverGPUCuda:
         assert solver._impl.defaults["num_sweeps_per_beta"] == 1
         assert solver._impl.defaults["beta_schedule_type"] == "linear"
 
+    def test_auto_picks_cuda(self) -> None:
+        """engine="auto" finds this host's GPU and records the engine that ran."""
+        result = SolverGPU(engine="auto", num_reads=10, num_sweeps=100, seed=1).solve(XqmxModel.binary(2))
+        assert result.metadata["params"]["engine"] == "cuda"
+
     def test_custom_params(self) -> None:
         """SolverGPU (CUDA engine) accepts custom parameters."""
         solver = _cuda(algorithm="sa", num_reads=50, num_sweeps=500, num_sweeps_per_beta=5, seed=42)
@@ -2080,6 +2085,11 @@ class TestSolverGPUMetal:
         assert solver._impl.defaults["beta_schedule_type"] == "geometric"
         assert solver._impl.defaults["seed"] is None
 
+    def test_auto_picks_metal(self) -> None:
+        """engine="auto" finds this host's GPU and records the engine that ran."""
+        result = SolverGPU(engine="auto", num_reads=10, num_sweeps=100, seed=1).solve(XqmxModel.binary(2))
+        assert result.metadata["params"]["engine"] == "metal"
+
     def test_custom_params(self) -> None:
         """SolverGPU (Metal engine) accepts custom parameters."""
         solver = _metal(algorithm="gibbs", num_reads=50, num_sweeps=500, num_sweeps_per_beta=5, seed=42)
@@ -2302,6 +2312,70 @@ class TestSolverGPUMetal:
 # ---------------------------------------------------------------------------
 
 
+def _raise_no_cuda_device() -> int:
+    """Stand in for cupy's getDeviceCount, whose CUDARuntimeError subclasses RuntimeError."""
+    raise RuntimeError("cudaErrorNoDevice: no CUDA-capable device is detected")
+
+
+class TestEngineAuto:
+    """engine="auto" runs the first engine that finds a GPU: CUDA, then Metal."""
+
+    @staticmethod
+    def _engine(solver: Solver) -> str:
+        return solver.solve(XqmxModel.binary(2), num_reads=2, num_sweeps=4).metadata["params"]["engine"]
+
+    def test_picks_cuda(self, mock_cupy_env, monkeypatch) -> None:
+        monkeypatch.setitem(sys.modules, "Metal", None)
+        assert self._engine(SolverGPU(engine="auto", seed=1)) == "cuda"
+
+    def test_prefers_cuda_over_metal(self, mock_cupy_env, mock_metal_env) -> None:
+        assert self._engine(SolverGPU(engine="auto", seed=1)) == "cuda"
+
+    def test_picks_metal_without_cupy(self, mock_metal_env, monkeypatch) -> None:
+        monkeypatch.setitem(sys.modules, "cupy", None)
+        assert self._engine(SolverGPU(engine="auto", seed=1)) == "metal"
+
+    @pytest.mark.parametrize("device_count", [lambda: 0, _raise_no_cuda_device])
+    def test_picks_metal_without_a_cuda_device(self, device_count, mock_cupy_env, mock_metal_env, monkeypatch) -> None:
+        monkeypatch.setattr(sys.modules["cupy"].cuda.runtime, "getDeviceCount", device_count)
+        assert self._engine(SolverGPU(engine="auto", seed=1)) == "metal"
+
+    def test_gibbs_reaches_metal(self, mock_metal_env, monkeypatch) -> None:
+        """CUDA has no gibbs kernel; that must not stop a Metal host from running it."""
+        monkeypatch.setitem(sys.modules, "cupy", None)
+        assert self._engine(SolverGPU(engine="auto", algorithm="gibbs", seed=1)) == "metal"
+
+    def test_unsupported_algorithm_is_not_a_missing_gpu(self, mock_cupy_env, mock_metal_env) -> None:
+        """The hardware picks the engine; the algorithm does not redirect to another one."""
+        with pytest.raises(ValueError, match="not available in-process on the CUDA engine"):
+            SolverGPU(engine="auto", algorithm="gibbs")
+
+    def test_no_engine_names_both_probes(self, monkeypatch) -> None:
+        monkeypatch.setitem(sys.modules, "cupy", None)
+        monkeypatch.setitem(sys.modules, "Metal", None)
+        with pytest.raises(RuntimeError, match="No usable GPU engine") as excinfo:
+            SolverGPU(engine="auto")
+        message = str(excinfo.value)
+        assert "cuda: cupy is not installed" in message
+        assert "metal: Metal is not installed" in message
+
+    def test_no_engine_reports_missing_devices(self, mock_cupy_env, mock_metal_env, monkeypatch) -> None:
+        monkeypatch.setattr(sys.modules["cupy"].cuda.runtime, "getDeviceCount", _raise_no_cuda_device)
+        monkeypatch.setattr(sys.modules["Metal"], "MTLCreateSystemDefaultDevice", lambda: None)
+        with pytest.raises(RuntimeError, match="No usable GPU engine") as excinfo:
+            SolverGPU(engine="auto")
+        message = str(excinfo.value)
+        assert "cudaErrorNoDevice" in message
+        assert "No Metal GPU detected" in message
+
+    def test_gpu_registry_key(self, mock_metal_env, monkeypatch) -> None:
+        """'gpu' has the read and sweep budget of 'cuda' and 'metal', and takes a seed."""
+        monkeypatch.setitem(sys.modules, "cupy", None)
+        defaults = build_solver("gpu", seed=7)._impl.defaults
+        assert defaults == build_solver("metal", seed=7)._impl.defaults
+        assert (defaults["num_reads"], defaults["num_sweeps"], defaults["seed"]) == (200, 2000, 7)
+
+
 class TestSelectors:
     """algorithm, engine and mode accept only what runs in-process."""
 
@@ -2335,6 +2409,12 @@ class TestSelectors:
         result = _metal(algorithm="gibbs", num_reads=4, num_sweeps=10, seed=1).solve(XqmxModel.binary(2))
         assert result.metadata["params"]["algorithm"] == "gibbs"
         assert result.metadata["params"]["engine"] == "metal"
+
+    def test_no_cuda_device_is_a_runtime_error(self, mock_cupy_env, monkeypatch) -> None:
+        """CuPy raises, rather than returning 0, on a host without a CUDA device."""
+        monkeypatch.setattr(sys.modules["cupy"].cuda.runtime, "getDeviceCount", _raise_no_cuda_device)
+        with pytest.raises(RuntimeError, match="No usable NVIDIA CUDA GPU.*cudaErrorNoDevice"):
+            _cuda()
 
     def test_unknown_mode_rejected(self) -> None:
         with pytest.raises(ValueError, match="hybrid modes are not available yet"):
@@ -2403,12 +2483,19 @@ class TestDWaveOceanAllowlist:
 
 # Hardware each registered solver needs mocked. SolverQuip keeps its own
 # metadata until QUI-1608 brings it under the contract.
-_MOCKS = {"cpu": None, "cuda": "mock_cupy_env", "metal": "mock_metal_env", "dwave": "mock_dwave_system"}
+_MOCKS = {
+    "cpu": None,
+    "cuda": "mock_cupy_env",
+    "metal": "mock_metal_env",
+    "gpu": "mock_cupy_env",
+    "dwave": "mock_dwave_system",
+}
 # The selectors each registered solver records in params.
 _SELECTORS = {
     "cpu": {"algorithm": "sa"},
     "cuda": {"algorithm": "sa", "engine": "cuda"},
     "metal": {"algorithm": "sa", "engine": "metal"},
+    "gpu": {"algorithm": "sa", "engine": "cuda"},
     "dwave": {"mode": "qpu"},
 }
 
