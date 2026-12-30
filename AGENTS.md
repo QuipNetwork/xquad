@@ -92,6 +92,9 @@ make check-docs-prose      # Vale over the handwritten book pages, at VALE_VERSI
                            # Makefile: a vale on PATH at that version, else the release
                            # fetched once into ~/.cache/xquad/vale/<version>/
 make serve-docs            # mdbook serve --open
+make preview-docs          # serve the book as the developer portal renders it, re-synced on save
+make check-docs-portal     # build the book with the pinned portal and run its checks (CI docs:build);
+                           # both need Node 22.18+ and the network; PORTAL_DIR=<path> uses another checkout
 
 # Changelog (CHANGELOG.md is gitignored; cliff.toml + git history is source of truth)
 make changelog                              # generate CHANGELOG.md (preview unreleased)
@@ -385,7 +388,7 @@ happened to share a stage barrier and nothing else:
 | `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, Python advisories and licenses (pip-audit, `python-deny.toml`), the fresh-xqffi-cdylib check, the xqffi type-stub check, the uv cache-keys completeness check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render and filter check |
 | `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture; the Python suite and the signing-layer tests on native Windows |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
-| `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
+| `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, book build and checks on the developer portal's own code, GitLab Pages publish (release tags only) |
 | `release` | Is the artefact publishable, and (on a tag) published? | `release:validate` packaging checks on every pipeline including tags; crates.io + PyPI publishing and GitLab Release notes via git-cliff on a pushed tag |
 
 **Gating topology.** `verify:*` and `test:*` jobs all carry `needs: []`
@@ -484,19 +487,20 @@ directory that a tool finds on its own -- only a runner that keeps merge
 request jobs off that account removes; `test:windows`' comment in
 `.gitlab/ci/test.yml` and QUI-2713 carry the detail.
 
-**CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
+**CI signals.** Three reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" any of them by anything but the step it names:
 
-- **`dev` red from `check-branch-containment`** (in `verify:policy`): a release tag on `main` is not yet in `dev`. Every push pipeline on `dev` stays red until someone back-merges `main` into `dev`. Ordinary merges into `main` between releases do not trigger it. Merge requests into `dev` are not judged by it, so work continues in parallel.
+- **`dev` red from `check-branch-containment`** (in `verify:policy`): a release tag on `main` is not yet in `dev`. Every push pipeline on `dev` stays red until someone back-merges `main` into `dev`. Ordinary merges into `main` between releases do not trigger it. Merge requests into `dev` are not judged by it, so work continues in parallel, except in the next case.
+- **`docs:build` red on merge requests into `dev`, naming a page last published in a patch release**: that release added a book page and `dev` does not have it yet. Back-merge `main` into `dev`, then run a new pipeline on each merge request: it builds the merged result, so it has the page. Retrying the old job does not help. A rebase is needed only for a branch that conflicts, or to pass the check locally. On `dev` itself the job is skipped until then, behind the red `verify:policy` above. Never list the page in `docs/book/moved.json`, whatever the message suggests: that would redirect a page the back-merge is about to bring back.
 - **`main` red from `check-version-sites`** (in `release:validate`): `main` carries a release version. This follows every release merge until the direct push reopening `main` at the next patch's `-dev` version lands.
 
-A third is a gate, not a signal: a merge request from `release/*` fails `verify:policy` when the release branch does not contain `origin/main`. The fix is a back-merge of `main` into the release branch.
+One more is a gate, not a signal: a merge request from `release/*` fails `verify:policy` when the release branch does not contain `origin/main`. The fix is a back-merge of `main` into the release branch.
 
 **Naming.** A job's name prefix is its phase (`verify:rust` runs in the
 `verify` stage, `docs:build` in `docs`) -- that is the CI-side taxonomy.
 The Makefile stays action-first (`<action>-<subject>`, e.g. `lint-rust`,
-`build-docs`) -- that is the local-workflow taxonomy -- so most job names
-do not map onto their target mechanically: `verify:rust` runs `make -k
-lint-rust`, `docs:build` runs `make -k build-docs`. CI always invokes
+`check-docs-portal`) -- that is the local-workflow taxonomy -- so most job
+names do not map onto their target mechanically: `verify:rust` runs `make -k
+lint-rust`, `docs:build` runs `make -k check-docs-portal`. CI always invokes
 these with `-k` so every prerequisite in a merged job is attempted even
 after one fails; a plain local `make lint-rust` fails fast on the first,
 like any other non-`-k` target.

@@ -9,9 +9,8 @@
 # gitlab-pages serves a real file before any redirect, so this is what keeps
 # /robots.txt from 301ing to a path the docs host does not have.
 #
-# No Sitemap line. A sitemap belongs to the host that serves the pages, and the
-# book's now lives with the book, at
-# developers.quip.network/docs/xquad/sitemap.xml. The indexing gate for the book
-# is still the noindex meta tag in docs/book/theme/head.hbs (QUI-988).
+# No Sitemap line. A sitemap belongs to the host that serves the pages: the
+# portal's is at developers.quip.network/sitemap.xml. The indexing gate for the
+# book is still the noindex meta tag in docs/book/theme/head.hbs (QUI-988).
 User-agent: *
 Allow: /

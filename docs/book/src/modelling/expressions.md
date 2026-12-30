@@ -94,7 +94,7 @@ in its own right rather than as a coordinate to `model.linear[...]`.
 `xq_triu(i, j)` swaps `i` and `j` when `i > j`, then computes
 `j * (j - 1) // 2 + i` on the swapped pair, so the packed index does not
 depend on argument order, per the swap rule
-[`spec/xqvm/ISA.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ISA.md)
+[`spec/xqvm/ISA.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ISA.md)
 gives for `IDXTRIU`. `xq_triu(2, 5)` returns `12`
 (`5 * 4 // 2 + 2`; no swap needed, since `2 <= 5`).
 

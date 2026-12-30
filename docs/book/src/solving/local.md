@@ -6,7 +6,7 @@ using only local hardware and no account. `cpu` runs on the CPU;
 NVIDIA or Apple Silicon GPU. The `metal` examples below ran for
 real, on an Apple Silicon Mac; no NVIDIA GPU was available while
 writing this chapter, so the `cuda` material comes from reading
-[`xqsa/inprocess/cuda.py`](https://gitlab.com/quip.network/xquad/-/blob/main/xqsa/inprocess/cuda.py)
+[`xqsa/inprocess/cuda.py`](https://github.com/QuipNetwork/xquad/-/blob/main/xqsa/inprocess/cuda.py)
 rather than from execution.
 
 ## `SolverCPU`: The Baseline
@@ -84,7 +84,7 @@ read as a performance claim it cannot support. The Metal engine also
 supports `algorithm="gibbs"` (block Gibbs sampling over a greedy graph
 coloring of the coupling graph). Both algorithms produce correct
 output on real Metal hardware:
-[`xqsa/tests/test_gpu_validation.py`](https://gitlab.com/quip.network/xquad/-/blob/main/xqsa/tests/test_gpu_validation.py)
+[`xqsa/tests/test_gpu_validation.py`](https://github.com/QuipNetwork/xquad/-/blob/main/xqsa/tests/test_gpu_validation.py)
 checks each against models with a known exact ground state, plus a
 spin-glass model matched within 2% of the CPU reference energy, all six
 of which pass.
@@ -93,7 +93,7 @@ The CUDA engine supports only `algorithm="sa"` -- CUDA has no Gibbs
 kernel. Any other `algorithm` raises `ValueError` saying it is not
 available in-process; further algorithms arrive with the solver binaries.
 See
-[`xqsa/inprocess/cuda.py`](https://gitlab.com/quip.network/xquad/-/blob/main/xqsa/inprocess/cuda.py)
+[`xqsa/inprocess/cuda.py`](https://github.com/QuipNetwork/xquad/-/blob/main/xqsa/inprocess/cuda.py)
 for the implementation the rest of this section describes.
 
 | Parameter | `engine="cuda"` default | `engine="metal"` default | Meaning |
