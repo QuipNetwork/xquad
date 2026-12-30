@@ -21,7 +21,9 @@
 # release-auto-tag.yml runs this on every push to main. When the pushed
 # commit is the merge of a `release/vX.Y.Z` pull request, it creates the
 # annotated tag `vX.Y.Z` on that commit and starts ci.yml on the tag.
-# Any other push exits 0 having done nothing.
+# Any other push exits 0 having done nothing. That includes a pull request
+# from a fork, whatever its branch is called: anyone can name a branch
+# `release/vX.Y.Z` in a fork, and only push access here may start a release.
 #
 # The message is the release summary from the pull request's description
 # (scripts/release-summary.sh), which the release page reads back from
@@ -180,6 +182,11 @@ def main() -> int:
         match = RELEASE_BRANCH.fullmatch(branch)
         if match is None:
             print(f"{branch} is not a release branch -- nothing to tag.")
+            return 0
+        # The head repository is null once a fork has been deleted.
+        head_repo = (pull["head"]["repo"] or {}).get("full_name", "")
+        if head_repo.lower() != os.environ["REPO"].lower():
+            print(f"{branch} comes from a fork ({head_repo or 'deleted'}) -- nothing to tag.")
             return 0
         tag = match.group(1)
         ensure_tag(github, tag, sha, pull["body"] or "")

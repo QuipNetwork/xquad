@@ -56,11 +56,15 @@ BODY = """## Release v0.7.2
 """
 
 
+def head(ref: str, repo: str | None = "QuipNetwork/xquad") -> dict[str, Any]:
+    return {"ref": ref, "repo": repo and {"full_name": repo}}
+
+
 def pull(**overrides: Any) -> dict[str, Any]:
     return {
         "merged_at": "2026-12-30T00:00:00Z",
         "merge_commit_sha": SHA,
-        "head": {"ref": "release/v0.7.2"},
+        "head": head("release/v0.7.2"),
         "base": {"ref": "main"},
         "body": BODY,
         **overrides,
@@ -154,8 +158,10 @@ def test_missing_summary_still_tags_with_the_placeholder(github: FakeGitHub, bod
     "pulls",
     [
         [],
-        [pull(head={"ref": "feature/x"})],
-        [pull(head={"ref": "release/v0.7.2-rc1"})],
+        [pull(head=head("feature/x"))],
+        [pull(head=head("release/v0.7.2-rc1"))],
+        [pull(head=head("release/v0.7.2", "someone/xquad"))],
+        [pull(head=head("release/v0.7.2", None))],
         [pull(merged_at=None)],
         [pull(merge_commit_sha=OTHER_SHA)],
         [pull(base={"ref": "dev"})],

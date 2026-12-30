@@ -504,8 +504,8 @@ notes").
   must all match. Each crate has a publisher of its own. Correct it on
   the registry and re-run the failed job.
 - **`Release auto-tag` passed but there is no tag:** its log says why. It
-  tags only the merge of a branch named exactly `release/vX.Y.Z` into
-  `main`.
+  tags only the merge into `main` of a branch in this repository, not a
+  fork, named exactly `release/vX.Y.Z`.
 - **The tag exists but has no `ci.yml` run:** re-run the `Release
   auto-tag` workflow, which starts the missing run. For a tag it did not
   create, use `gh workflow run ci.yml --ref vX.Y.Z -R QuipNetwork/xquad`.
