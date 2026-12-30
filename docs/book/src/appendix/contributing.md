@@ -3,14 +3,14 @@
 This book is written and reviewed in the same repository as the code it
 documents. If something here is wrong, incomplete, or out of date, the
 fix goes through the same review process as a code change. Start from
-[`CONTRIBUTING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/CONTRIBUTING.md)
+[`CONTRIBUTING.md`](https://github.com/QuipNetwork/xquad/-/blob/main/CONTRIBUTING.md)
 for the general contribution rules -- sign-off, commit format, and
 review expectations apply to documentation changes too.
 
 ## Where the Pages Live
 
 Every page you can read here comes from one Markdown file under
-[`docs/book/src/`](https://gitlab.com/quip.network/xquad/-/tree/main/docs/book/src).
+[`docs/book/src/`](https://github.com/QuipNetwork/xquad/-/tree/main/docs/book/src).
 The URL mirrors the path: this page is `appendix/contributing.md`.
 
 Two files control the shape of the book rather than its content:
@@ -31,7 +31,7 @@ file opens with a `DO NOT EDIT` banner as its first line, which you will
 see immediately if you open it in an editor.
 
 They are the [instruction reference](../xqvm/opcodes.md), generated from
-`conformance/opcodes.yaml`, and the fifteen
+`xqvm/opcodes.yaml`, and the fifteen
 [example pages](../examples/), generated from
 `examples/manifest.yaml` together with each example's own `README.md`.
 
@@ -75,5 +75,5 @@ saves you a round trip.
 
 Not every problem is worth a merge request. If you have found an error
 but not the fix, or you want to argue that a page should exist at all,
-[open an issue](https://gitlab.com/quip.network/xquad/-/issues) and say
+[open an issue](https://github.com/QuipNetwork/xquad/-/issues) and say
 which page you mean.

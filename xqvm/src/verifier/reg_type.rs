@@ -27,7 +27,8 @@ use super::error::VerifierError;
 /// cannot be determined statically (e.g. written by `INPUT` or `LVAL`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RegType {
-    /// Register has never been written (default state).
+    /// Possibly unwritten on at least one path; the absorbing lattice bottom.
+    /// At program entry all registers start in this state.
     #[default]
     Unset,
     /// Holds an `i64` integer.
@@ -221,8 +222,7 @@ pub(crate) fn check_reads(
         // Linear coefficient access and the grid operations accept both Model
         // and Sample. A sample's dense values and a model's sparse biases are
         // the same addressable surface, which is what `spec/xqvm/ISA.md`
-        // states and what both interpreters have done since QUI-454 and
-        // QUI-461. This rule was the lone dissenter until QUI-1168: it
+        // states and what the VM has done since QUI-454 and QUI-461. This rule was the lone dissenter until QUI-1168: it
         // rejected every program that wrote into a sample, which made the
         // sample-domain check unreachable through a verified program.
         Instruction::GetLine { reg }

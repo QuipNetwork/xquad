@@ -25,7 +25,7 @@ The VM processes instructions in a loop:
 
 The fetch comes before the budget check, not after, and that ordering is
 normative rather than an implementation detail -- see
-[Step budget](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/SPEC.md#step-budget)
+[Step budget](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md#step-budget)
 in the specification. The fetch that finds no instruction ends the run
 before the budget is consulted, so it is not a step.
 
@@ -55,7 +55,7 @@ increments once per instruction, regardless of what that instruction does.
 before dispatch, and opcodes whose work scales with data the program
 controls -- evaluating a model, expanding a constraint, copying a register
 that holds a model -- charge more before they do that work. A step is not an
-instruction; see [`spec/xqvm/METERING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/METERING.md)
+instruction; see [`spec/xqvm/METERING.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/METERING.md)
 for the full cost model. A configurable step limit (default: 10,000,000)
 prevents runaway programs by bounding `steps`, not `instructions`. When a
 charge does not fit the remaining budget, execution stops with a
@@ -80,8 +80,6 @@ metered cost total, `vm.instructions()` returns the dispatch count.
 the program ends at a `HALT` or by running off the end of the instruction
 stream: the loop probes for the next instruction before it counts anything,
 so the fetch that finds nothing and breaks the loop is never counted.
-`xqvm_py`'s executor has the same loop shape, so the two interpreters report
-the same count for the same program.
 
 One exception is worth knowing: when a loop opener skips an empty body, the
 scan forward to the matching `NEXT` charges `steps` for each instruction it

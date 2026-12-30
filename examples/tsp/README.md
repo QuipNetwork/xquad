@@ -5,7 +5,7 @@ distance matrix.
 
 ## QUBO formulation
 
-- **Input**: `num_cities` (int), `distance_matrix` (Vec, flat upper triangle, `n*(n-1)/2` entries)
+- **Input**: `num_cities` (int), `distance_matrix` (list, flat upper triangle, `n*(n-1)/2` entries)
 - **Model**: an `n x n` binary grid. `x[i, p] = 1` means city `i` is at tour position `p`.
 - **Objective**: sum of distances between consecutive positions in the tour.
 - **Constraints**: one-hot row (each city at exactly one position) and one-hot column (each position holds exactly one city), both with penalty 100.
@@ -35,10 +35,10 @@ drops its `+P` and leaves `-P` in the stored model instead of `0` -- see
 forces each position to hold exactly one city. Both terms are zero *as
 written* on a valid tour, so they never change which valid tour is
 shortest -- but because of the dropped constant above, what a satisfied
-constraint actually contributes is `-P`, not `0`, which is where the
-worked example's `-800` below comes from. A violation (a city visiting
-two positions, or a position holding two cities) still costs more than a
-satisfied constraint.
+constraint actually contributes is `-P`, not `0`. That is the
+`-2 * P * n = -800` term in the worked example below. A violation (a
+city visiting two positions, or a position holding two cities) still
+costs more than a satisfied constraint.
 
 Whether that makes every invalid grid's energy exceed every valid
 tour's depends on \\(P\\) relative to the tour-length difference a
@@ -106,7 +106,7 @@ graph LR
     2 ---|32| 3
 ```
 
-Both interpreters return the same tour:
+The runner returns this tour:
 
 ```json
 {
@@ -139,8 +139,7 @@ uv run python examples/tsp/runner.py --n 5 --seed 7 -o /tmp/tsp.json
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--n` | `4` | Number of cities |
-| `--solver` | `dwave-cpu` | Solver backend (see Choosing a solver) |
-| `--interpreter` | `python` | XQVM backend: `python` or `rust` |
+| `--solver` | `cpu` | Solver backend (see Choosing a solver) |
 | `--seed` | `42` | Random seed |
 | `-o` | stdout | Write JSON result to file |
 
@@ -148,10 +147,10 @@ uv run python examples/tsp/runner.py --n 5 --seed 7 -o /tmp/tsp.json
 
 | Name | Hardware | Install |
 |------|----------|---------|
-| `dwave-cpu` | CPU (default) | `pip install xquad` |
-| `dwave-qpu` | D-Wave Leap account | `pip install xquad[dwave]` |
-| `cuda-gpu` | NVIDIA CUDA GPU | `pip install xquad[cuda]` |
-| `metal-gpu` | Apple Silicon (macOS) | `pip install xquad[metal]` |
+| `cpu` | CPU (default) | `pip install xquad` |
+| `dwave` | D-Wave Leap account | `pip install xquad[dwave]` |
+| `cuda` | NVIDIA CUDA GPU | `pip install xquad[cuda]` |
+| `metal` | Apple Silicon (macOS) | `pip install xquad[metal]` |
 | `quip` | Quip Network (remote miner, env-configured) | `pip install xqsa[quip]` |
 
 See [GPU/QPU installation](../../README.md#gpuqpu-support) for driver
@@ -159,10 +158,10 @@ prerequisites and [xqsa solver quick-starts](../../xqsa/README.md) for
 per-solver parameter tuning.
 
 Non-default solvers will not reproduce the canonical output (different
-RNG/hardware). `example-smoke` always runs `dwave-cpu`.
+RNG/hardware). `example-smoke` always runs `cpu`.
 
 ## Canonical output
 
-`example-smoke` validates both interpreters produce `valid == 1` with
-`--seed 42 --solver dwave-cpu`. The smoke test is invariant-based --
+`example-smoke` validates that the runner produces `valid == 1` with
+`--seed 42 --solver cpu`. The smoke test is invariant-based --
 it checks validity, not exact output.

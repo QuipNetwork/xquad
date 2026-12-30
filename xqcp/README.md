@@ -2,7 +2,7 @@
 
 A constraint-programming DSL that compiles a problem description into three
 XQVM assembly programs: an encoder, a verifier, and a decoder. See
-[Three Programs](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/concepts/three-programs.md)
+[Three Programs](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/concepts/three-programs.md)
 for what those three are and why there are three.
 
 ## Install
@@ -14,7 +14,7 @@ pip install xqcp
 ## A complete example
 
 Max-Cut for three nodes -- the same graph
-[Quadratic Models](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/concepts/quadratic-models.md#a-worked-example-max-cut)
+[Quadratic Models](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/concepts/quadratic-models.md#a-worked-example-max-cut)
 derives by hand -- built with `Problem` and compiled to `.xqasm`:
 
 ```python
@@ -53,7 +53,7 @@ any XQVM interpreter.
 `lo=`/`hi=` for a range XQCP shifts into the model and back out through
 `sample.value()`) and unordered cases (`CATEGORICAL` with `k=` and
 `penalty=`, recorded as a one-hot binary grid read with `sample.case()`).
-The [Modelling](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/modelling/inputs-and-model.md)
+The [Modelling](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/modelling/inputs-and-model.md)
 chapter covers each form and what constraints are available on it.
 
 ## How it works
@@ -68,26 +68,25 @@ nesting.
 
 The full DSL -- inputs, expressions, objectives, constraints, control flow,
 outputs, and what `compile()` produces -- is
-[Modelling](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/modelling/README.md),
+[Modelling](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/modelling/README.md),
 eight chapters built around this exact package. The normative reference is
-[`spec/xqcp/SPEC.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/SPEC.md);
+[`spec/xqcp/SPEC.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqcp/SPEC.md);
 this package follows it, and any divergence here is a bug.
 
 ## Examples
 
 Fifteen complete problems built with this DSL, from
-[Max-Cut](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/examples/maxcut.md)
+[Max-Cut](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/examples/maxcut.md)
 to
-[Travelling Salesman](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/examples/tsp.md),
+[Travelling Salesman](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/examples/tsp.md),
 are listed in the
-[example gallery](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/examples/README.md).
+[example gallery](https://github.com/QuipNetwork/xquad/-/blob/main/docs/book/src/examples/README.md).
 
 ## Also see
 
-- [`xqvm_py`](https://gitlab.com/quip.network/xquad/-/tree/main/xqvm_py) -- pure-Python reference VM that runs the compiled programs.
-- [`xqffi`](https://gitlab.com/quip.network/xquad/-/tree/main/xqffi) -- pyo3 FFI bindings to the Rust runtime.
-- [`xqsa`](https://gitlab.com/quip.network/xquad/-/tree/main/xqsa) -- solver adapters for the models this package builds.
-- [`xquad`](https://gitlab.com/quip.network/xquad/-/tree/main/xquad) -- umbrella meta-package.
+- [`xqffi`](https://github.com/QuipNetwork/xquad/-/tree/main/xqffi) -- pyo3 FFI bindings to the Rust runtime, which assembles, verifies and runs the compiled programs.
+- [`xqsa`](https://github.com/QuipNetwork/xquad/-/tree/main/xqsa) -- solver adapters for the models this package builds.
+- [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) -- umbrella meta-package.
 
 ## License
 

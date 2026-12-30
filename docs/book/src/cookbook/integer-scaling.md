@@ -60,7 +60,7 @@ At `factor = 20`: `weights = [50, 75, 25, 80]`, `values = [204, 315, 168,
 covers, at the penalty weight of `4` derived in [Coefficient
 Magnitude](#what-scaling-costs-coefficient-magnitude-and-two-backends-that-disagree)
 below), compiling, running the encoder on the Rust VM, solving with
-`SolverDWaveCPU`, and dividing the decoded totals back by the scale
+`SolverCPU`, and dividing the decoded totals back by the scale
 factor:
 
 ```text
@@ -69,7 +69,7 @@ selection=[1, 1, 1, 0] total_weight=7.5 total_value=34.35 capacity_ok=True energ
 
 `7.5` and `34.35` are exact -- not rounded back, computed by an integer
 sum divided by `20` with no remainder, since `20` was chosen to be exact
-for every input. `xquad verify` accepts the compiled encoder (43
+for every input. `xquad vm check` accepts the compiled encoder (43
 instructions), and the same selection, `{0, 1, 2}`, comes back
 identically across five different solver seeds.
 
@@ -101,10 +101,10 @@ fits MAX_NATURAL_COEFFICIENT (2,147,483): False
 ```
 
 [Quip Network](../solving/quip-network.md#coefficient-encoding) confirms
-the exact bound directly from `xqsa.quip_codec`:
+the exact bound directly from `xqsa.quip.codec`:
 
 ```python
-from xqsa.quip_codec import MILLI_SCALE, MAX_NATURAL_COEFFICIENT
+from xqsa.quip.codec import MILLI_SCALE, MAX_NATURAL_COEFFICIENT
 print(MILLI_SCALE, MAX_NATURAL_COEFFICIENT)
 # 1000 2147483
 ```
@@ -133,8 +133,8 @@ factor large enough to expose it: a bound that is merely *safe* at
 natural scale can become the deciding factor once a scale factor
 multiplies every coefficient it touches.
 
-The same coefficient growth affects `metal-gpu`'s float32 search
-differently from `cuda-gpu`'s float64 one, the way
+The same coefficient growth affects the Metal engine's float32 search
+differently from the CUDA engine's float64 one, the way
 [Energy and Precision](../solving/energy-and-precision.md#what-a-large-penalty-costs-instead)
 covers for an unscaled model. At the loose penalty above, the resulting
 solved energy (`-24,480,687`, order \\(10^7\\)) is past float32's roughly
@@ -149,7 +149,7 @@ np.float32(e) != np.float32(e - 100)   # True -- a 100-unit difference still res
 ```
 
 A scaling choice that looks safe by natural-scale reasoning can cost
-`metal-gpu` resolution `cuda-gpu` keeps, at the identical model -- check
+the Metal engine resolution that the CUDA engine keeps, on the identical model -- check
 the actual coefficient magnitudes your factor produces against the target
 backend, not just against the input data's precision.
 

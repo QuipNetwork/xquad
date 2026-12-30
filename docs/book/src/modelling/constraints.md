@@ -46,8 +46,8 @@ problem.model.apply_implies((0, 1), (1, 0), penalty=50)
 
 `rows` and `cols` on `define_model` are what make the two one-hot forms
 legal. Omit them and every `apply_onehot_row`/`apply_onehot_col` call
-raises `InvalidGridDimensions` at run time, on either interpreter --
-`xquad verify` cannot catch it, because grid extents are runtime values.
+raises `InvalidGridDimensions` at run time --
+`xquad vm check` cannot catch it, because grid extents are runtime values.
 The product `rows * cols` must also fit inside `size`; a grid cannot
 describe cells the model never declared. `atleast`, `atleastw` and
 `inequality` append slack variables past the grid and only ever grow
@@ -63,7 +63,7 @@ quadratic: {(0, 1): 100, (0, 2): 100, (0, 3): 50, (1, 2): -50, (1, 3): 100, (2, 
 
 `atleast` and `atleastw` allocate slack variables and grow `model.size`
 directly, as part of their own expansion -- `ATLEAST`'s own expansion in
-[HLF.md](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/HLF.md)
+[HLF.md](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/HLF.md)
 builds the slack terms itself rather than composing with the `SLACK`
 instruction below. That is a real difference, not an implementation
 detail: `SLACK` takes no model operand and only appends to the
@@ -133,7 +133,7 @@ otherwise.
 `EQUALITY`'s expansion adds `penalty * a_k * (a_k - 2b)` and
 `2 * penalty * a_k * a_m` terms but drops the constant `penalty * b^2`,
 since it shifts every assignment's energy equally and does not change which
-one is optimal -- see [HLF.md](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/HLF.md).
+one is optimal -- see [HLF.md](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/HLF.md).
 Dropping a constant from the model does not drop it from `ENERGY`'s result:
 a feasible sample still carries `-penalty * b^2` as a fixed offset, because
 the terms that remain evaluate to exactly that once the constraint holds.
@@ -194,8 +194,8 @@ both at `H = -107`. `penalty = 1` is the exact boundary the table predicts,
 not an approximation of it.
 
 A tie at the boundary is not a tie a sampler breaks the same way every
-seed. Sampling this exact model at `penalty = 1` with `SolverDWaveCPU`
-(200 reads, Rust backend) across eight seeds returns the infeasible
+seed. Sampling this exact model at `penalty = 1` with `SolverCPU`
+(200 reads) across eight seeds returns the infeasible
 `{0, 2}` on two of the eight, at the identical energy, `-58`, as every
 feasible seed; the other six split across the two feasible ties. A single
 feasible sample at a borderline weight is not evidence the weight is

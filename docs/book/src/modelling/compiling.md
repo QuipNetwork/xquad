@@ -83,7 +83,7 @@ calls the Python code makes, not from `--n` at the command line.
 
 ## What `compile_encoder` Does
 
-Per [`spec/xqcp/COMPILER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/COMPILER.md),
+Per [`spec/xqcp/COMPILER.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqcp/COMPILER.md),
 the encoder partitions the action list into inputs, the model allocation,
 and a body that splits again into objective and constraint blocks: a
 top-level block is a constraint block if it contains any of
@@ -100,7 +100,7 @@ The output section is fixed: `PUSH 0` / `OUTPUT r{model}` / `HALT`, since an
 encoder's only output, always on slot `0`, is the model it built.
 
 Register allocation is one incrementing counter shared across the whole
-program. [`spec/xqcp/COMPILER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqcp/COMPILER.md)
+program. [`spec/xqcp/COMPILER.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqcp/COMPILER.md)
 fixes the order. Inputs go first. A 2D model's cols register comes ahead
 of the model register; a 1D model has no cols register, so its model
 register follows the inputs directly. Loop variables, stowed values,
@@ -256,10 +256,11 @@ instead of `0` and `1`; the binary-only constraint kinds -- `onehot_row`,
 `onehot_col`, `exclude`, `implies` -- raise at compile time on a spin model
 rather than emit a check that does not mean anything there.
 
-The decoder puts the sample on `r0` and `N` on `r1`, then emits one block
-per `problem.output()` call, each starting with `VECI` to allocate the
-output vector and ending with `PUSH {slot} / OUTPUT r{out}`. Inside a
-decoder block, every scalar reference -- an input the encoder read, or a
+The decoder puts the sample on `r0` and `N` on `r1`, allocates every
+output vector with `VECI` under one `; === Decode ===` header, walks
+everything recorded after the first `problem.output()` call, then ships
+every output with `PUSH {slot} / OUTPUT r{out}` under one
+`; === Output ===` header. Inside the decoder, every scalar reference -- an input the encoder read, or a
 value `problem.stow()` put in a register -- resolves to `LOAD r1`, because
 one scalar is all the decoder is handed:
 
@@ -270,8 +271,8 @@ INPUT r0
 PUSH 1
 INPUT r1  ; num_items
 
-; === Decode selected ===
-VECI r2
+; === Decode ===
+VECI r2  ; selected
 PUSH 0
 LOAD r1
 RANGE
@@ -316,8 +317,7 @@ and `vm.set_output_slots(2)` before the verifier; `vm.set_calldata([sample, n])`
 and `vm.set_output_slots(1)` before the decoder. The output slot count
 defaults to `0`; running a program that executes `OUTPUT` against a slot
 that was never allocated raises `OutputIndex` (see
-[Limits and Errors](../xqvm/limits-and-errors.md)), on either
-interpreter.
+[Limits and Errors](../xqvm/limits-and-errors.md)).
 
 `Problem.verifier_calldata()` returns that order as a list of names --
 `["num_items", "weights", "values", "capacity", "model", "sample"]` for
@@ -330,16 +330,16 @@ rebuilding the order from the problem definition.
 Python strings -- printing one is the fastest way to see what a problem
 definition actually compiled to, which is how every listing on this page
 was produced. From there, the `xquad` CLI static-inspects a single program
-without needing a Python host at all: `xquad asm` and `xquad dism`
+without needing a Python host at all: `xquad vm asm` and `xquad vm dis`
 round-trip a `.xqasm` file to bytecode and back to a readable listing, and
-`xquad verify` runs the same structural, jump-target, loop-nesting,
+`xquad vm check` runs the same structural, jump-target, loop-nesting,
 register type-state and stack-depth checks `problem.compile()` already runs
 automatically through `xqffi` when that package is installed. See
-[CLI](../xqvm/cli/) for the full command reference; nothing about
+[CLI](../cli/) for the full command reference; nothing about
 compiling changes it.
 
-`xquad verify` and `xquad dism` work on any of the three programs as they
-stand, but `xquad run` does not, because none of the three programs' inputs
+`xquad vm check` and `xquad vm dis` work on any of the three programs as they
+stand, but `xquad vm run` does not, because none of the three programs' inputs
 are all plain integers -- the encoder above needs two vectors on calldata
 positions `1` and `2`, and the CLI's `--calldata` flag only accepts a
 comma-separated list of `i64`s. Handing it integers where a program expects
@@ -347,10 +347,8 @@ a vector does not fail to parse; it fails at run time, once the program
 tries to use the value:
 
 ```
-$ xquad run --text knapsack.encoder.xqasm --calldata 2,10,20,5
-Error: xqvm::runtime_error
-
-  × register r2 holds int, expected vec<int>
+$ xquad vm run --text knapsack.encoder.xqasm --calldata 2,10,20,5
+Error: run failed: RegisterType { reg: 2, expected: "vec<int>", got: "int" }
 ```
 
 Running any of these three programs against real calldata needs a host that

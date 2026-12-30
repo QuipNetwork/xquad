@@ -1,0 +1,582 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  dependency-gate:
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    uses: QuipNetwork/ci-templates/.github/workflows/dependency-gate.yml@a62b9d92abd5054073efccd1a169fbf834ea0070 # ci migration
+    with:
+      image_tag: v1.2.0
+
+  changes:
+    runs-on: [self-hosted, linux, amd64, docker]
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    outputs:
+      wasm: ${{ steps.gate.outputs.wasm }}
+      substrate: ${{ steps.gate.outputs.substrate }}
+      windows: ${{ steps.gate.outputs.windows }}
+      substrate_deny: ${{ steps.gate.outputs.substrate_deny }}
+      macos_wheels: ${{ steps.gate.outputs.macos_wheels }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Decide path gates
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          WINDOWS_OFF: ${{ vars.XQUAD_WINDOWS_SUITE }}
+        run: |
+          set -euo pipefail
+          if ! command -v python3 >/dev/null 2>&1; then
+            {
+              echo "wasm=true"
+              echo "substrate=true"
+              echo "windows=true"
+              echo "substrate_deny=true"
+              echo "macos_wheels=true"
+            } >> "$GITHUB_OUTPUT"
+            if [ "${WINDOWS_OFF}" = "off" ]; then
+              echo "windows=false" >> "$GITHUB_OUTPUT"
+            fi
+            echo "python3 is absent; path gates fail open"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import fnmatch, os, subprocess, sys
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          windows_off = os.environ.get("WINDOWS_OFF") == "off"
+          keys = ("wasm", "substrate", "windows", "substrate_deny", "macos_wheels")
+
+          def emit(flags):
+              if windows_off:
+                  flags["windows"] = False
+              with open(out_path, "a", encoding="utf-8") as handle:
+                  for key in keys:
+                      handle.write(f"{key}={'true' if flags[key] else 'false'}\n")
+
+          def fail_open(reason):
+              print(reason)
+              emit({key: True for key in keys})
+              sys.exit(0)
+
+          if (
+              os.environ.get("REF_TYPE") == "tag"
+              or os.environ.get("REF_NAME") in ("main", "dev")
+              or os.environ.get("REF_PROTECTED") == "true"
+          ):
+              fail_open("This ref runs every gated job.")
+
+          patterns = {
+              "wasm": [
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  ".cargo/config.toml",
+                  "Makefile",
+                  "scripts/cargo-tools.lock",
+                  "scripts/install-cargo-tools.sh",
+                  "xqvm/**/*",
+                  "fixtures/xqvm-wasm/**/*",
+                  ".gitlab-ci.yml",
+                  ".gitlab/ci/setup.yml",
+                  ".gitlab/ci/test.yml",
+                  ".github/workflows/ci.yml",
+                  ".github/workflows/test.yml",
+              ],
+              "substrate": [
+                  "Cargo.toml",
+                  ".cargo/config.toml",
+                  "Makefile",
+                  "xqvm/**/*",
+                  "fixtures/pallet-xqvm/**/*",
+                  ".gitlab-ci.yml",
+                  ".gitlab/ci/setup.yml",
+                  ".gitlab/ci/test.yml",
+                  ".github/workflows/ci.yml",
+                  ".github/workflows/test.yml",
+              ],
+              "windows": [
+                  "Cargo.toml",
+                  "Cargo.lock",
+                  "rust-toolchain.toml",
+                  ".cargo/config.toml",
+                  "pyproject.toml",
+                  "uv.lock",
+                  "Makefile",
+                  "xqvm/**/*",
+                  "xqasm/**/*",
+                  "xqffi/**/*",
+                  "xqcp/**/*",
+                  "xqsa/**/*",
+                  "xquad/**/*",
+                  "scripts/**/*",
+                  "examples/**/*",
+                  ".gitlab/merge_request_templates/release.md",
+                  ".gitlab-ci.yml",
+                  ".gitlab/ci/setup.yml",
+                  ".gitlab/ci/test.yml",
+                  ".github/workflows/ci.yml",
+                  ".github/workflows/test-windows.yml",
+              ],
+              "substrate_deny": [
+                  "fixtures/pallet-xqvm/Cargo.toml",
+                  "fixtures/pallet-xqvm/Cargo.lock",
+                  "fixtures/pallet-xqvm/deny.toml",
+                  "deny.toml",
+                  "Cargo.toml",
+                  "xqvm/Cargo.toml",
+                  "Makefile",
+                  "scripts/cargo-tools.lock",
+                  "scripts/install-cargo-tools.sh",
+                  ".gitlab-ci.yml",
+                  ".gitlab/ci/setup.yml",
+                  ".gitlab/ci/verify.yml",
+                  ".github/workflows/ci.yml",
+                  ".github/workflows/verify.yml",
+              ],
+              "macos_wheels": [
+                  "pyproject.toml",
+                  "xqffi/Cargo.*",
+                  "Makefile",
+                  ".cargo/config.toml",
+                  "scripts/macos-wheels.sh",
+                  "scripts/check-dist-set.sh",
+                  "scripts/python-packages.sh",
+                  "scripts/python-dists.sh",
+                  ".gitlab/ci/release.yml",
+                  ".github/workflows/ci.yml",
+                  ".github/workflows/release-macos-wheels.yml",
+                  ".github/workflows/release.yml",
+              ],
+          }
+
+          def matches(path, pattern):
+              if pattern.endswith("/**/*"):
+                  prefix = pattern[: -len("/**/*")]
+                  return path == prefix or path.startswith(prefix + "/")
+              if any(char in pattern for char in "*?["):
+                  return fnmatch.fnmatch(path, pattern)
+              return path == pattern
+
+          def have(rev):
+              return (
+                  subprocess.call(
+                      ["git", "cat-file", "-e", f"{rev}^{{commit}}"],
+                      stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL,
+                  )
+                  == 0
+              )
+
+          event = os.environ.get("EVENT_NAME", "")
+          head = os.environ.get("HEAD_SHA") or "HEAD"
+          base = os.environ.get("BASE_SHA") or ""
+          before = os.environ.get("BEFORE_SHA") or ""
+          diff = None
+          if event == "pull_request" and base:
+              subprocess.call(
+                  ["git", "fetch", "--no-tags", "origin", base],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if have(base) and have(head):
+                  diff = subprocess.run(
+                      ["git", "diff", "--name-only", f"{base}...{head}"],
+                      capture_output=True,
+                      text=True,
+                  )
+          elif before and set(before) != {"0"}:
+              if have(before) and have(head):
+                  diff = subprocess.run(
+                      ["git", "diff", "--name-only", f"{before}...{head}"],
+                      capture_output=True,
+                      text=True,
+                  )
+          else:
+              fetched = subprocess.call(
+                  ["git", "fetch", "--no-tags", "origin", "main"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if fetched == 0 and have("origin/main") and have(head):
+                  diff = subprocess.run(
+                      ["git", "diff", "--name-only", "origin/main..." + head],
+                      capture_output=True,
+                      text=True,
+                  )
+          if diff is None or diff.returncode != 0:
+              fail_open("git diff failed; path gates fail open.")
+          files = [line for line in diff.stdout.splitlines() if line]
+          emit(
+              {
+                  key: any(matches(path, pattern) for path in files for pattern in group)
+                  for key, group in patterns.items()
+              }
+          )
+          PY
+
+  verify:
+    needs: [dependency-gate, changes]
+    if: needs.dependency-gate.result == 'success' && needs.changes.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify.yml
+    with:
+      run_substrate_deny: ${{ needs.changes.outputs.substrate_deny == 'true' }}
+
+  test:
+    needs: [dependency-gate, changes]
+    if: needs.dependency-gate.result == 'success' && needs.changes.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      run_wasm: ${{ needs.changes.outputs.wasm == 'true' }}
+      run_substrate: ${{ needs.changes.outputs.substrate == 'true' }}
+
+  windows:
+    needs: [dependency-gate, changes]
+    if: needs.dependency-gate.result == 'success' && needs.changes.result == 'success'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/test-windows.yml
+    with:
+      run_windows: ${{ needs.changes.outputs.windows == 'true' }}
+
+  hardware:
+    needs: [verify, test]
+    if: >-
+      always() &&
+      needs.verify.result == 'success' &&
+      needs.test.result == 'success' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' ||
+       startsWith(github.ref, 'refs/tags/') || github.ref_protected) &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+    secrets:
+      DWAVE_API_TOKEN: ${{ secrets.DWAVE_API_TOKEN }}
+    uses: ./.github/workflows/hardware.yml
+
+  docs:
+    needs: [verify, test, hardware]
+    if: >-
+      always() &&
+      needs.verify.result == 'success' &&
+      needs.test.result == 'success' &&
+      (needs.hardware.result == 'success' || needs.hardware.result == 'skipped')
+    permissions:
+      contents: read
+      actions: write
+    secrets:
+      NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+    uses: ./.github/workflows/docs.yml
+
+  macos-wheels:
+    needs: [dependency-gate, changes]
+    if: needs.dependency-gate.result == 'success' && needs.changes.result == 'success'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-macos-wheels.yml
+    with:
+      run_wheels: ${{ needs.changes.outputs.macos_wheels == 'true' }}
+
+  release-validate:
+    needs: [verify, test, hardware, docs, macos-wheels]
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 75
+    if: >-
+      always() &&
+      needs.verify.result == 'success' &&
+      needs.test.result == 'success' &&
+      (needs.hardware.result == 'success' || needs.hardware.result == 'skipped') &&
+      (needs.docs.result == 'success' || needs.docs.result == 'skipped') &&
+      (needs.macos-wheels.result == 'success' || needs.macos-wheels.result == 'skipped') &&
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.cargo
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      UV_LINK_MODE: copy
+      CI_PROJECT_DIR: ${{ github.workspace }}
+      CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      CI_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install publish tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="${CARGO_HOME}/bin:${PATH}"
+          echo "${CARGO_HOME}/bin" >> "$GITHUB_PATH"
+          apt-get update
+          apt-get install -y --no-install-recommends python3 python3-pip python3-venv curl ca-certificates
+          UV_VERSION="$(sed -n 's/^UV_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -n1)"
+          [ -n "$UV_VERSION" ]
+          curl -LsSf --retry 3 --retry-all-errors "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          echo "UV_CACHE_DIR=${GITHUB_WORKSPACE}/.uv-cache" >> "$GITHUB_ENV"
+          export PATH="${HOME}/.local/bin:${PATH}"
+          MATURIN_VERSION="$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -n1)"
+          [ -n "$MATURIN_VERSION" ]
+          uv tool install "maturin==${MATURIN_VERSION}" --with-requirements /dev/null --with ziglang==0.17.1
+          uv tool install 'twine>=6.1'
+          echo "${HOME}/.local/share/uv/tools/maturin/bin" >> "$GITHUB_PATH"
+          echo "${HOME}/.local/share/uv/tools/twine/bin" >> "$GITHUB_PATH"
+          export PATH="${HOME}/.local/share/uv/tools/maturin/bin:${HOME}/.local/share/uv/tools/twine/bin:${PATH}"
+          bash scripts/install-cargo-tools.sh --only cargo-zigbuild
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+      - name: Check the release
+        shell: bash
+        run: make -k check-release
+
+  publish-crates:
+    needs: [release-validate]
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 30
+    if: >-
+      needs.release-validate.result == 'success' &&
+      github.repository_owner == 'QuipNetwork' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    environment: crates
+    permissions:
+      contents: read
+      id-token: write
+    container:
+      image: rust:1.99.0-trixie
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.cargo
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish crates via OIDC
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! command -v jq >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y --no-install-recommends jq curl ca-certificates
+          fi
+          version="${TAG#v}"
+          to_publish=()
+          for crate in xqvm xqasm; do
+            if curl --fail --silent --output /dev/null \
+              --header "User-Agent: xquad-release (https://github.com/QuipNetwork/xquad)" \
+              "https://crates.io/api/v1/crates/${crate}/${version}"; then
+              echo "${crate} ${version} is already on crates.io; skipping."
+            else
+              to_publish+=("$crate")
+            fi
+          done
+          if [ "${#to_publish[@]}" -eq 0 ]; then
+            echo "All crates for ${version} are already published on crates.io."
+            exit 0
+          fi
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "ERROR: GitHub did not provide an OIDC token URL." >&2
+            exit 1
+          fi
+          oidc_jwt="$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=crates.io" | jq -r '.value // empty')"
+          if [ -z "$oidc_jwt" ]; then
+            echo "ERROR: GitHub did not return an OIDC token for crates.io." >&2
+            exit 1
+          fi
+          echo "::add-mask::${oidc_jwt}"
+          payload="$(jq -nc --arg jwt "$oidc_jwt" '{jwt: $jwt}')"
+          CARGO_REGISTRY_TOKEN="$(curl --fail-with-body --silent --show-error \
+            --request POST \
+            --header "Content-Type: application/json" \
+            --header "User-Agent: xquad-release (https://github.com/QuipNetwork/xquad)" \
+            --data "$payload" \
+            https://crates.io/api/v1/trusted_publishing/tokens | jq -r '.token // empty')"
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "ERROR: crates.io token exchange returned no token." >&2
+            exit 1
+          fi
+          echo "::add-mask::${CARGO_REGISTRY_TOKEN}"
+          export CARGO_REGISTRY_TOKEN
+          revoke_token() {
+            curl --silent --show-error --request DELETE \
+              --header "Authorization: ${CARGO_REGISTRY_TOKEN}" \
+              --header "User-Agent: xquad-release (https://github.com/QuipNetwork/xquad)" \
+              https://crates.io/api/v1/trusted_publishing/tokens \
+              || echo "WARN: token revocation failed; the token expires within 30 minutes"
+          }
+          trap revoke_token EXIT
+          for crate in "${to_publish[@]}"; do
+            cargo publish --locked -p "$crate"
+          done
+
+  publish-pypi:
+    needs: [release-validate, publish-crates]
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 45
+    if: >-
+      needs.release-validate.result == 'success' &&
+      needs.publish-crates.result == 'success' &&
+      github.repository_owner == 'QuipNetwork' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    environment: pypi
+    container:
+      image: rust:1.99.0-trixie
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.cargo
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      UV_LINK_MODE: copy
+      CI_PROJECT_DIR: ${{ github.workspace }}
+      CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      CI_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download macOS wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-wheels
+          path: dist-macos
+      - name: Install publish tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="${CARGO_HOME}/bin:${PATH}"
+          echo "${CARGO_HOME}/bin" >> "$GITHUB_PATH"
+          apt-get update
+          apt-get install -y --no-install-recommends python3 python3-pip python3-venv curl ca-certificates
+          UV_VERSION="$(sed -n 's/^UV_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -n1)"
+          [ -n "$UV_VERSION" ]
+          curl -LsSf --retry 3 --retry-all-errors "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          export PATH="${HOME}/.local/bin:${PATH}"
+          MATURIN_VERSION="$(sed -n 's/^MATURIN_VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -n1)"
+          [ -n "$MATURIN_VERSION" ]
+          uv tool install "maturin==${MATURIN_VERSION}" --with-requirements /dev/null --with ziglang==0.17.1
+          uv tool install 'twine>=6.1'
+          echo "${HOME}/.local/share/uv/tools/maturin/bin" >> "$GITHUB_PATH"
+          echo "${HOME}/.local/share/uv/tools/twine/bin" >> "$GITHUB_PATH"
+          export PATH="${HOME}/.local/share/uv/tools/maturin/bin:${HOME}/.local/share/uv/tools/twine/bin:${PATH}"
+          bash scripts/install-cargo-tools.sh --only cargo-zigbuild
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+      - name: Build and publish wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "GitHub did not provide an OIDC token URL" >&2
+            exit 1
+          fi
+          response=$(curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pypi")
+          token=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::${token}"
+          export PYPI_ID_TOKEN_XQUAD="$token"
+          bash scripts/python-dists.sh publish
+
+  release-notes:
+    needs: [publish-pypi]
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 15
+    if: >-
+      needs.publish-pypi.result == 'success' &&
+      github.repository_owner == 'QuipNetwork' &&
+      github.ref_type == 'tag' &&
+      !contains(github.ref_name, '-') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: write
+    container:
+      image: rust:1.99.0-trixie
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.cargo
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      UV_LINK_MODE: copy
+      CI_PROJECT_DIR: ${{ github.workspace }}
+      CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      CI_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+          tools: git-cliff
+      - name: Render the release page
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: make -s release-page > release-page.md
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          tag_name: ${{ github.ref_name }}
+          body_path: release-page.md
