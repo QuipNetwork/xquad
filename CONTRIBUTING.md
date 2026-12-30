@@ -180,7 +180,7 @@ can drift from it.
 
 ## Documentation Preview
 
-The [developer portal](https://gitlab.com/quip.network/developers.quip.network)
+The [developer portal](https://github.com/QuipNetwork/developers.quip.network)
 publishes the book, so its converter decides what a page may contain. Two
 targets run the book in your working tree through that build, at the commit
 `PORTAL_COMMIT` in the Makefile pins:

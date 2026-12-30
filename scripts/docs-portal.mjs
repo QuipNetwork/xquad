@@ -50,7 +50,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PORTAL_URL = "https://gitlab.com/quip.network/developers.quip.network.git";
+const PORTAL_URL = "https://github.com/QuipNetwork/developers.quip.network.git";
 const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(homedir(), ".cache"), "xquad/portal");
 const DEBOUNCE_MS = 300;
 const STOP_MS = 5000;

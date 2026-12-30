@@ -12,7 +12,7 @@ create-missing = false
 command = "mdbook-mermaid"
 
 [output.html]
-git-repository-url = "https://gitlab.com/quip.network/xquad"
+git-repository-url = "https://github.com/QuipNetwork/xquad"
 mathjax-support    = true
 # These paths are relative to the book root (this file's directory), and
 # mdBook writes each one into the built site at the same relative path. That
