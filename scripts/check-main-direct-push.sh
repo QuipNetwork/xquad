@@ -24,10 +24,11 @@
 # instead: every commit a push puts on `main`'s first-parent line must
 # be one of
 #
-#   - a merge request's merge commit, recognised by the
-#     "merge request <project>!<iid>" reference GitLab writes into it,
-#     naming this project ($CI_PROJECT_PATH, quip.network/xquad off
-#     CI), or
+#   - a pull request's merge commit, recognised by the subject GitHub
+#     writes, "Merge pull request #<number> from <owner>/<branch>". A
+#     merge from before the move to GitHub is recognised by GitLab's
+#     "merge request quip.network/xquad!<iid>" reference instead, so a
+#     range that reaches back past the move can still be judged, or
 #   - a version-only change: each file it touches is identical before
 #     and after once the old and new workspace versions are masked out
 #     on both sides. They are read from xqvm/Cargo.toml and from
@@ -45,7 +46,7 @@
 # What is judged
 # --------------
 # Only push pipelines on `main`, over $CI_COMMIT_BEFORE_SHA..HEAD --
-# exactly what the push added. The merge request's own commits sit
+# exactly what the push added. The pull request's own commits sit
 # behind the merge commit's second parent and are not on the
 # first-parent line, so a release merge is judged by its merge commit
 # alone. Off CI, the tip commit is judged when `main` is checked out.
@@ -57,14 +58,14 @@
 # Exit codes:
 #   0  -- every first-parent commit in the range is allowed, or nothing
 #         is judged on this ref
-#   1  -- a commit landed on main outside a merge request and changed
+#   1  -- a commit landed on main outside a pull request and changed
 #         more than the version
 #   2  -- setup error
 
 set -euo pipefail
 
 MASK="@VERSION@"
-PROJECT_PATH="${CI_PROJECT_PATH:-quip.network/xquad}"
+GITHUB_MERGE_PATTERN='^Merge pull request #[0-9]+ from [^/[:space:]]+/[^[:space:]]+'
 
 if [[ $# -gt 0 ]]; then
     RANGE="$1"
@@ -137,25 +138,28 @@ while IFS= read -r sha; do
     checked=$((checked + 1))
     subject="$(git log -1 --format='%h %s' "${sha}")"
     if [[ "$(git rev-list --parents -n1 "${sha}" | wc -w)" -gt 2 ]]; then
-        if git log -1 --format=%B "${sha}" | grep -oE 'merge request [^[:space:]]+![0-9]+' \
-            | grep -xE "merge request ${PROJECT_PATH//./\\.}![0-9]+" >/dev/null; then
+        if [[ "$(git log -1 --format=%s "${sha}")" =~ ${GITHUB_MERGE_PATTERN} ]]; then
             continue
         fi
-        reason="it is a merge commit that no merge request produced"
+        if git log -1 --format=%B "${sha}" | grep -oE 'merge request [^[:space:]]+![0-9]+' \
+            | grep -xE 'merge request quip\.network/xquad![0-9]+' >/dev/null; then
+            continue
+        fi
+        reason="it is a merge commit that no pull request produced"
     else
         reason="$(version_only_violation "${sha}")"
         [[ -z "${reason}" ]] && continue
     fi
     failed=$((failed + 1))
     echo "FAIL: ${subject}" >&2
-    echo "  landed on main outside a merge request, and ${reason}." >&2
+    echo "  landed on main outside a pull request, and ${reason}." >&2
 done <<<"${commits}"
 
 if [[ "${failed}" -gt 0 ]]; then
     {
         echo ""
         echo "  main takes direct pushes for the reopening version bump only."
-        echo "  Everything else lands by merge request; see"
+        echo "  Everything else lands by pull request; see"
         echo "  docs/guide/gitflow-protocol.md, \"Protected branches\"."
     } >&2
     exit 1

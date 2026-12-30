@@ -345,11 +345,11 @@ Force push is off on all three, and code owner approval is off on all three.
 Push access cannot say "version bumps only", so a CI check says it for `main`.
 [`scripts/check-main-direct-push.sh`](../../scripts/check-main-direct-push.sh)
 runs in `verify:policy` on every push to `main` and judges each commit the push
-put on `main`'s first-parent line. A commit passes if it is a merge request's
+put on `main`'s first-parent line. A commit passes if it is a pull request's
 merge commit, or if every file it touches is identical before and after once
 the old and new versions are masked out. Anything else turns `main` red. The
 check detects and does not prevent: the commit is already on `main` when it
-runs, and the fix is a revert through a merge request.
+runs, and the fix is a revert through a pull request.
 
 *Code owners* means the users listed in
 [`.gitlab/CODEOWNERS`](../../.gitlab/CODEOWNERS), named one by one in the
