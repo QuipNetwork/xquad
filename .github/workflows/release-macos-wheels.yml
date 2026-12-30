@@ -15,6 +15,8 @@ env:
   CARGO_TERM_COLOR: always
   UV_LINK_MODE: copy
   CI_PROJECT_DIR: ${{ github.workspace }}
+  # On a tag, macos-wheels.sh fails rather than pass a wheel it cannot check.
+  CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
 jobs:
   wheels:

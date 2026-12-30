@@ -342,6 +342,8 @@ jobs:
       UV_LINK_MODE: copy
       CI_PROJECT_DIR: ${{ github.workspace }}
       CI_COMMIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      # check-version-sites fails main or dev when it carries a release version.
+      CI_COMMIT_BRANCH: ${{ github.ref_type == 'branch' && github.ref_name || '' }}
       CI_COMMIT_SHA: ${{ github.sha }}
     steps:
       - name: Checkout
@@ -578,7 +580,12 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ github.ref_name }}
-        run: make -s release-page > release-page.md
+        run: |
+          set -euo pipefail
+          # The runner's user owns the checkout, not the container's root, so
+          # git refuses to read the tag and history until it is told to.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make -s release-page > release-page.md
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
