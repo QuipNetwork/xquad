@@ -44,7 +44,7 @@ from _scriptio import SetupError, format_setup_error, load_yaml, require_key, re
 REPO_ROOT = Path(__file__).resolve().parent.parent
 YAML_PATH = REPO_ROOT / "xqvm" / "opcodes.yaml"
 BOOK_DOC_PATH = REPO_ROOT / "docs" / "book" / "src" / "xqvm" / "opcodes.md"
-GITLAB_BLOB_URL = "https://gitlab.com/quip.network/xquad/-/blob/main"
+BLOB_URL = "https://github.com/QuipNetwork/xquad/blob/main"
 
 # Section ordering and display titles. Matches the spec/xqvm/SPEC.md
 # section layout so the generated doc scans in the same order a reader
@@ -84,11 +84,11 @@ BOOK_HEADER = (
 # Opcode Reference
 
 Concise reference table for every opcode in the XQVM bytecode format.
-Derived directly from [`xqvm/opcodes.yaml`]({GITLAB_BLOB_URL}/xqvm/opcodes.yaml),
-which is kept in sync with the Rust [`opcodes!` x-macro]({GITLAB_BLOB_URL}/xqvm/src/bytecode/types/table.rs).
+Derived directly from [`xqvm/opcodes.yaml`]({BLOB_URL}/xqvm/opcodes.yaml),
+which is kept in sync with the Rust [`opcodes!` x-macro]({BLOB_URL}/xqvm/src/bytecode/types/table.rs).
 
 For the normative bytecode specification, see
-[`spec/xqvm/SPEC.md`]({GITLAB_BLOB_URL}/spec/xqvm/SPEC.md).
+[`spec/xqvm/SPEC.md`]({BLOB_URL}/spec/xqvm/SPEC.md).
 
 Columns:
 - **Code** -- wire-encoding byte.

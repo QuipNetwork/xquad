@@ -126,7 +126,7 @@ allocation budget; the full schedule, with rates, is in
 Several categories charge different rates for different opcodes, and the
 cells say which. The step budget is a separate schedule with its own
 rates, specified in
-[`spec/xqvm/METERING.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/METERING.md);
+[`spec/xqvm/METERING.md`](https://github.com/QuipNetwork/xquad/blob/main/spec/xqvm/METERING.md);
 an opcode free against one budget is not necessarily free against the
 other. `ENERGY` and the four grid readers are the clearest cases: each
 allocates nothing and each charges the step budget per unit of work it
