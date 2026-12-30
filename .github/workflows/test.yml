@@ -1,0 +1,168 @@
+name: Test
+
+on:
+  workflow_call:
+    inputs:
+      run_wasm:
+        required: false
+        type: boolean
+        default: true
+      run_substrate:
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  CARGO_HOME: ${{ github.workspace }}/.cargo
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: "2"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  UV_LINK_MODE: copy
+  CI_PROJECT_DIR: ${{ github.workspace }}
+  CI_COMMIT_SHA: ${{ github.sha }}
+  CI_COMMIT_REF_PROTECTED: ${{ github.ref_protected && 'true' || 'false' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 25
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+          tools: all
+      - name: Test Rust
+        run: make -k test-rust
+
+  python:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 25
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+      - name: Sync and test Python
+        run: |
+          set -euo pipefail
+          uv sync
+          make -k test-python
+
+  quip:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 20
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "true"
+      - name: Quip signing tests
+        run: make -k test-quip-sign
+
+  wasm:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 25
+    if: >-
+      inputs.run_wasm &&
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare toolchain
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+          tools: all
+      - name: WASM tests
+        run: make -k test-wasm
+
+  substrate:
+    runs-on: [self-hosted, linux, amd64, docker]
+    timeout-minutes: 40
+    if: >-
+      inputs.run_substrate &&
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    container:
+      image: rust:1.99.0-trixie
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare cargo path
+        uses: ./.github/actions/ci-prep
+        with:
+          uv: "false"
+      - name: Substrate fixture tests
+        run: make -k test-substrate-fixture
