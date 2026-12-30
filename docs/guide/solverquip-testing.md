@@ -201,7 +201,7 @@ stack selects images by `CHANNEL` instead, defaulting to `beta`; `stable` and
 `beta` both run aglais and differ only in how far ahead of the release line
 they sit. A `QUIP_*_TAG` pinned in `.env` passes through either path untouched.
 
-Sibling repos under `~/code/gitlab.com/quip.network/`:
+Sibling repos under `~/code/github.com/QuipNetwork/`:
 
 - `nodes.quip.network` -- DevNet orchestration (compose, Makefile, coordinator
   invocation); this is where you run `make localdev`.
@@ -346,10 +346,10 @@ what the signing layer speaks.
   `xqsa/quip/networks.py` is the source of truth, healthy as of 2026-09-15
   (`/health` returns `{"status":"ok"}`; the bare root returns 404, which is not a
   fault). Set `QUIP_FAUCET_URL` to it and the funded tier runs. The faucet
-  [gates requests two ways](https://gitlab.com/quip.network/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/README.md?plain=1#L54-62). A `429` with
+  [gates requests two ways](https://github.com/QuipNetwork/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/README.md?plain=1#L54-62). A `429` with
   `retry_after_seconds` is the per-destination rate limit, a window of
   about 5s. A `429` without `retry_after_seconds` is a
-  [duplicate request still in flight](https://gitlab.com/quip.network/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/src/handlers.rs#L87-90) for the
+  [duplicate request still in flight](https://github.com/QuipNetwork/faucet/-/blob/10ca67676777da0031be5bf8dd2f9ed6967d269a/src/handlers.rs#L87-90) for the
   same destination. Both are retryable, and `fund_from_faucet` retries
   a `429` once, waiting 5s when no `retry_after_seconds` is given; a
   `429` asking for more than 30 s raises `QuipFaucetError` instead of

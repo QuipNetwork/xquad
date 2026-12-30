@@ -159,7 +159,7 @@ pipeline can report a missing write earlier than before, changing diagnostic
 variant or offset on an invalid program. Standalone `RegisterTypePhase` now
 rejects reads after partial writes across branches.
 
-See the normative [analysis budget contract](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/CHECKER.md#deterministic-analysis-budgets)
+See the normative [analysis budget contract](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/CHECKER.md#deterministic-analysis-budgets)
 for the register order, bounds and cost limitations.
 
 The built-in register and must-init phases forward changed coordinates into
@@ -237,7 +237,7 @@ from the side of fixing them rather than defining them.
 
 ## Sources
 
-- [`spec/xqvm/CHECKER.md`](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/CHECKER.md) is the normative reference, including the full per-opcode stack-effect table.
-- [`xqvm/src/checker/phase.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/checker/phase.rs) defines the `Phase` trait and the default pipeline (`CombinedPhase` for 1a-1c, `JumpSpanPhase` for 1d, `AllCfgPhases` for 2-4).
-- The individual phase modules live alongside it in [`xqvm/src/checker/`](https://gitlab.com/quip.network/xquad/-/tree/main/xqvm/src/checker).
-- [`xqvm/src/checker/error.rs`](https://gitlab.com/quip.network/xquad/-/blob/main/xqvm/src/checker/error.rs) defines `CheckerError` and its display strings, reproduced in the table above.
+- [`spec/xqvm/CHECKER.md`](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/CHECKER.md) is the normative reference, including the full per-opcode stack-effect table.
+- [`xqvm/src/checker/phase.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/checker/phase.rs) defines the `Phase` trait and the default pipeline (`CombinedPhase` for 1a-1c, `JumpSpanPhase` for 1d, `AllCfgPhases` for 2-4).
+- The individual phase modules live alongside it in [`xqvm/src/checker/`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm/src/checker).
+- [`xqvm/src/checker/error.rs`](https://github.com/QuipNetwork/xquad/-/blob/main/xqvm/src/checker/error.rs) defines `CheckerError` and its display strings, reproduced in the table above.

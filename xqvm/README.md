@@ -1,6 +1,6 @@
 # xqvm
 
-X-Quadratic Virtual Machine -- bytecode interpreter for the [XQuad Toolchain](https://gitlab.com/quip.network/xquad).
+X-Quadratic Virtual Machine -- bytecode interpreter for the [XQuad Toolchain](https://github.com/QuipNetwork/xquad).
 
 `xqvm` is the runtime layer of XQuad: the opcode table, instruction types, a
 bytecode builder and codec, an incremental instruction-stream reader, the
@@ -42,7 +42,7 @@ assert_eq!(vm.stack(), &[42]);
 ```
 
 This builds the same four instructions (`PUSH 10`, `PUSH 32`, `ADD`,
-`HALT`) that the [`xqasm`](https://gitlab.com/quip.network/xquad/-/tree/main/xqasm)
+`HALT`) that the [`xqasm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqasm)
 text assembler produces from source; see that crate to load `.xqasm`
 files instead of building bytecode by hand.
 
@@ -64,11 +64,11 @@ linked below for the full field layout.
 
 ## Links out
 
-- [Normative VM spec](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/SPEC.md)
-- [Bytecode encoding spec](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ENCODING.md)
-- [`xqasm`](https://gitlab.com/quip.network/xquad/-/tree/main/xqasm) -- text assembler that emits `xqvm::Program`
-- [`xquad`](https://gitlab.com/quip.network/xquad/-/tree/main/xquad) -- the Python umbrella and the `xquad` CLI (`xquad vm asm|dis|run|check`), built on this crate through `xqffi`
-- [Repository](https://gitlab.com/quip.network/xquad)
+- [Normative VM spec](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md)
+- [Bytecode encoding spec](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ENCODING.md)
+- [`xqasm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqasm) -- text assembler that emits `xqvm::Program`
+- [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) -- the Python umbrella and the `xquad` CLI (`xquad vm asm|dis|run|check`), built on this crate through `xqffi`
+- [Repository](https://github.com/QuipNetwork/xquad)
 
 ## License
 

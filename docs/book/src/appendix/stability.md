@@ -1,7 +1,7 @@
 # Stability
 
 XQuad is pre-1.0. The root
-[`README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/README.md)
+[`README.md`](https://github.com/QuipNetwork/xquad/-/blob/main/README.md)
 says so directly: the instruction set, the binary format, and the public
 API may still change before v1.0, and production use is not recommended
 yet. Read everything below in that light -- it describes the project's
@@ -62,7 +62,7 @@ last three minor releases. To read an older one, check out the latest
 tag of the release it covers, as described in [Reading the
 Documentation for an Older Release](#reading-the-documentation-for-an-older-release). If your use
 case needs a stability guarantee this project does not yet make, [file an
-issue](https://gitlab.com/quip.network/xquad/-/issues) against the
+issue](https://github.com/QuipNetwork/xquad/-/issues) against the
 repository rather than assuming one.
 
 ## Reading the Documentation for an Older Release
