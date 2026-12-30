@@ -14,9 +14,12 @@ jobs:
   windows:
     runs-on: [self-hosted, windows, x64, amd64]
     timeout-minutes: 60
+    # One Windows job at a time: two side by side slow the machine down. By
+    # default a group keeps one job waiting and cancels the rest; max queues them.
     concurrency:
       group: xquad-windows-hopper
       cancel-in-progress: false
+      queue: max
     if: >-
       inputs.run_windows &&
       vars.XQUAD_WINDOWS_SUITE != 'off' &&
