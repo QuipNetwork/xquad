@@ -27,9 +27,9 @@ security identifier (SID). These helpers call the Win32 API through
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes
 import msvcrt
 import os
-from ctypes import wintypes
 from pathlib import Path
 
 _TOKEN_QUERY = 0x0008
@@ -47,48 +47,52 @@ _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 
 class _SecurityAttributes(ctypes.Structure):
     _fields_ = [
-        ("nLength", wintypes.DWORD),
+        ("nLength", ctypes.wintypes.DWORD),
         ("lpSecurityDescriptor", _LPVOID),
-        ("bInheritHandle", wintypes.BOOL),
+        ("bInheritHandle", ctypes.wintypes.BOOL),
     ]
 
 
 # Every signature is declared: ctypes otherwise passes and returns 32-bit ints, which truncates handles and pointers.
 _kernel32.GetCurrentProcess.argtypes = []
-_kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-_kernel32.CloseHandle.restype = wintypes.BOOL
+_kernel32.GetCurrentProcess.restype = ctypes.wintypes.HANDLE
+_kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
+_kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
 _kernel32.LocalFree.argtypes = [_LPVOID]
 _kernel32.LocalFree.restype = _LPVOID
 _kernel32.CreateFileW.argtypes = [
-    wintypes.LPCWSTR,
-    wintypes.DWORD,
-    wintypes.DWORD,
+    ctypes.wintypes.LPCWSTR,
+    ctypes.wintypes.DWORD,
+    ctypes.wintypes.DWORD,
     ctypes.POINTER(_SecurityAttributes),
-    wintypes.DWORD,
-    wintypes.DWORD,
-    wintypes.HANDLE,
+    ctypes.wintypes.DWORD,
+    ctypes.wintypes.DWORD,
+    ctypes.wintypes.HANDLE,
 ]
-_kernel32.CreateFileW.restype = wintypes.HANDLE
-_advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
-_advapi32.OpenProcessToken.restype = wintypes.BOOL
+_kernel32.CreateFileW.restype = ctypes.wintypes.HANDLE
+_advapi32.OpenProcessToken.argtypes = [
+    ctypes.wintypes.HANDLE,
+    ctypes.wintypes.DWORD,
+    ctypes.POINTER(ctypes.wintypes.HANDLE),
+]
+_advapi32.OpenProcessToken.restype = ctypes.wintypes.BOOL
 _advapi32.GetTokenInformation.argtypes = [
-    wintypes.HANDLE,
+    ctypes.wintypes.HANDLE,
     ctypes.c_int,
     _LPVOID,
-    wintypes.DWORD,
-    ctypes.POINTER(wintypes.DWORD),
+    ctypes.wintypes.DWORD,
+    ctypes.POINTER(ctypes.wintypes.DWORD),
 ]
-_advapi32.GetTokenInformation.restype = wintypes.BOOL
+_advapi32.GetTokenInformation.restype = ctypes.wintypes.BOOL
 _advapi32.ConvertSidToStringSidW.argtypes = [_LPVOID, ctypes.POINTER(_LPVOID)]
-_advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+_advapi32.ConvertSidToStringSidW.restype = ctypes.wintypes.BOOL
 _advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
-    wintypes.LPCWSTR,
-    wintypes.DWORD,
+    ctypes.wintypes.LPCWSTR,
+    ctypes.wintypes.DWORD,
     ctypes.POINTER(_LPVOID),
     _LPVOID,
 ]
-_advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+_advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = ctypes.wintypes.BOOL
 
 
 def create_private_file(path: Path) -> int:
@@ -131,11 +135,11 @@ def create_private_file(path: Path) -> int:
 
 def current_user_sid() -> str:
     """Return the SID of the user this process runs as, e.g. ``S-1-5-21-...-1000``."""
-    token = wintypes.HANDLE()
+    token = ctypes.wintypes.HANDLE()
     if not _advapi32.OpenProcessToken(_kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        size = wintypes.DWORD()
+        size = ctypes.wintypes.DWORD()
         # The first call fails by design and reports the size to allocate.
         _advapi32.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
         buffer = ctypes.create_string_buffer(size.value)
