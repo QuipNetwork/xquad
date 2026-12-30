@@ -83,7 +83,7 @@ does not put them on disk. Get one and set up the
 Python project once:
 
 ```sh
-git clone https://gitlab.com/quip.network/xquad.git
+git clone https://github.com/QuipNetwork/xquad.git
 cd xquad
 make deps-py
 ```

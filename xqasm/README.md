@@ -1,6 +1,6 @@
 # xqasm
 
-Text assembler for the [XQuad Toolchain](https://gitlab.com/quip.network/xquad).
+Text assembler for the [XQuad Toolchain](https://github.com/QuipNetwork/xquad).
 
 `xqasm` turns `.xqasm` assembly source into `xqvm::Program` bytecode: a
 [`pest`](https://crates.io/crates/pest) grammar parses source text into an
@@ -57,11 +57,11 @@ assert!(!program.code().is_empty());
 
 ## Links out
 
-- [Bytecode encoding spec](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/ENCODING.md) -- assembly syntax and binary format
-- [Normative VM spec](https://gitlab.com/quip.network/xquad/-/blob/main/spec/xqvm/SPEC.md)
-- [`xqvm`](https://gitlab.com/quip.network/xquad/-/tree/main/xqvm) -- bytecode types and interpreter this crate targets
-- [`xquad`](https://gitlab.com/quip.network/xquad/-/tree/main/xquad) -- the Python umbrella and the `xquad` CLI, which wraps this crate as `xquad vm asm`
-- [Repository](https://gitlab.com/quip.network/xquad)
+- [Bytecode encoding spec](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/ENCODING.md) -- assembly syntax and binary format
+- [Normative VM spec](https://github.com/QuipNetwork/xquad/-/blob/main/spec/xqvm/SPEC.md)
+- [`xqvm`](https://github.com/QuipNetwork/xquad/-/tree/main/xqvm) -- bytecode types and interpreter this crate targets
+- [`xquad`](https://github.com/QuipNetwork/xquad/-/tree/main/xquad) -- the Python umbrella and the `xquad` CLI, which wraps this crate as `xquad vm asm`
+- [Repository](https://github.com/QuipNetwork/xquad)
 
 ## License
 
