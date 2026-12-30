@@ -386,7 +386,7 @@ jobs:
       startsWith(github.ref, 'refs/tags/v') &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
-    environment: crates-io
+    environment: crates
     permissions:
       contents: read
       id-token: write
