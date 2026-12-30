@@ -23,7 +23,6 @@ env:
   CI_COMMIT_BRANCH: ${{ github.ref_type == 'branch' && github.ref_name || '' }}
   CI_COMMIT_REF_NAME: ${{ github.ref_name }}
   CI_PROJECT_DIR: ${{ github.workspace }}
-  CI_PROJECT_PATH: ${{ github.repository }}
   CI_COMMIT_REF_PROTECTED: ${{ github.ref_protected && 'true' || 'false' }}
   CI_MERGE_REQUEST_TITLE: ${{ github.event.pull_request.title }}
   CI_MERGE_REQUEST_DIFF_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -94,6 +93,11 @@ jobs:
       - name: Fetch base refs
         run: |
           set -euo pipefail
+          # The runner's user owns the checkout, not the container's root, so
+          # git refuses to read it. checkout's own exception does not outlive
+          # that step. $GITHUB_WORKSPACE is the path inside the container;
+          # the github.workspace expression is the path on the host.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch origin +refs/heads/main:refs/remotes/origin/main --quiet
           git fetch origin +refs/heads/dev:refs/remotes/origin/dev --quiet || true
       - name: Policy checks
