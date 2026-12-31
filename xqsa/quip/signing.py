@@ -54,6 +54,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import secrets
 import stat
 import tempfile
 import warnings
@@ -910,7 +911,10 @@ def _create_keystore(path: Path, *, overwrite: bool) -> Keystore:
 
 
 def _write_keystore(path: Path, seed: bytes, signer: HybridSigner, *, overwrite: bool) -> None:
-    """Atomically write a 0600 keystore for ``seed`` (cached identity included).
+    """Atomically write an owner-only keystore for ``seed`` (cached identity included).
+
+    That is mode 0600 on POSIX, and on Windows an access list that takes
+    nothing from the folder, so a keystore in a shared one stays private.
 
     Without ``overwrite`` the file is published with a hard link, which fails
     rather than replaces when ``path`` already exists, so a concurrent writer's
@@ -928,13 +932,11 @@ def _write_keystore(path: Path, seed: bytes, signer: HybridSigner, *, overwrite:
         "account_id_hex": "0x" + signer.account_id.hex(),
         "public_key_hex": "0x" + signer.public_key.hex(),
     }
-    # mkstemp creates a uniquely named file with O_EXCL at mode 0600, so the seed
-    # is never briefly world-readable and concurrent writers never share a temp.
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    tmp = Path(tmp_name)
+    fd, tmp = _create_private_temp(path)
     try:
         with os.fdopen(fd, "w") as handle:
-            os.fchmod(handle.fileno(), KEYSTORE_FILE_MODE)  # tie the mode to the constant.
+            if os.name == "posix":
+                os.fchmod(handle.fileno(), KEYSTORE_FILE_MODE)  # mkstemp's own mode; tie it to the constant.
             handle.write(json.dumps(payload, indent=2) + "\n")
         if overwrite:
             tmp.replace(path)
@@ -944,8 +946,29 @@ def _write_keystore(path: Path, seed: bytes, signer: HybridSigner, *, overwrite:
         tmp.unlink(missing_ok=True)
 
 
+def _create_private_temp(path: Path) -> tuple[int, Path]:
+    """Create a uniquely named owner-only file beside ``path``; return its descriptor and path.
+
+    It is private from the moment it exists, so the seed is never briefly
+    readable by others, and concurrent writers never share one.
+    """
+    if os.name == "nt":
+        from xqsa.quip import _windows
+
+        tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+        return _windows.create_private_file(tmp), tmp
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    return fd, Path(tmp_name)
+
+
 def _warn_if_world_readable(path: Path) -> None:
-    """Emit a warning if ``path`` is group/world accessible (seed exposure)."""
+    """Emit a warning if ``path`` is group/world accessible (seed exposure).
+
+    Never on Windows, whose mode bits say nothing about who can read a file;
+    ``_write_keystore`` makes the file private there instead.
+    """
+    if os.name == "nt":
+        return
     mode = path.stat().st_mode
     if mode & (stat.S_IRWXG | stat.S_IRWXO):
         warnings.warn(

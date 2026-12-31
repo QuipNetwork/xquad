@@ -317,7 +317,7 @@ def _level_dir_for_write(level: Level) -> Path:
     if cwd == _user_dir().parent.resolve():
         raise ValueError("the home directory is the user level; use `--global`")
     candidate = cwd / _QUIP_DIR
-    if candidate.exists() or candidate.is_symlink():
+    if os.path.lexists(candidate):  # a dangling link too, which on Windows may be a junction.
         raise ValueError(
             f"{candidate} exists but is not a project .quip/ directory "
             "(a file, a link to the user level, another user's or world-writable)"

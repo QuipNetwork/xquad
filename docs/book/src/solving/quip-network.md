@@ -124,7 +124,9 @@ checked against the chain's limits when an order is created.
 
 A keystore is an account: the file holds its 32-byte master seed in
 plain text, so treat it as the account itself and keep it out of
-version control. Each account level holds keystore files and an account
+version control. A keystore is written readable only by you, on Windows
+through the file's access list, which there also admits SYSTEM and
+Administrators. Each account level holds keystore files and an account
 preference:
 
 | Level | Keystore files | Preference |
