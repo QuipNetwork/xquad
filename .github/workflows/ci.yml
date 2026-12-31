@@ -274,10 +274,13 @@ jobs:
     with:
       run_windows: ${{ needs.changes.outputs.windows == 'true' }}
 
+  # hardware, docs and release-validate use !cancelled(), not always(). A job
+  # that always() keeps alive ignores a cancel, so one waiting for a runner
+  # would hold back every newer run of its branch.
   hardware:
     needs: [verify, test]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.verify.result == 'success' &&
       needs.test.result == 'success' &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' ||
@@ -293,7 +296,7 @@ jobs:
   docs:
     needs: [verify, test, hardware]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.verify.result == 'success' &&
       needs.test.result == 'success' &&
       (needs.hardware.result == 'success' || needs.hardware.result == 'skipped')
@@ -319,7 +322,7 @@ jobs:
     runs-on: [self-hosted, linux, amd64, docker]
     timeout-minutes: 75
     if: >-
-      always() &&
+      !cancelled() &&
       needs.verify.result == 'success' &&
       needs.test.result == 'success' &&
       (needs.hardware.result == 'success' || needs.hardware.result == 'skipped') &&
